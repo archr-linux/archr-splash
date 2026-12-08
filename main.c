@@ -139,7 +139,8 @@ static int run(const char *dir, int ipc_fd)
 	s.canvas = malloc((size_t)lw * lh * 4);
 	if (!s.canvas)
 		return 0;
-	fill(&s, 0, 0, lw, lh, GROUND);
+	uint32_t ground = GROUND;
+	fill(&s, 0, 0, lw, lh, ground);
 
 	struct anim a;
 	uint16_t *frame = NULL;
@@ -186,6 +187,15 @@ static int run(const char *dir, int ipc_fd)
 
 		if (have_anim) {
 			if (anim_next(&a, frame) == 0) {
+				/* The art went through RGB565: paint the rest of the screen
+				 * with its own corner colour, so there is no seam. */
+				if (lut565[frame[0]] != ground) {
+					ground = lut565[frame[0]];
+					fill(&s, 0, 0, lw, lh, ground);
+					status_dirty = 1;
+					blit_rows(&s, 0, s.l.y0);
+					blit_rows(&s, s.l.y0 + a.height, lh);
+				}
 				/* only the rows this frame changed */
 				for (int y = a.dirty_y0; y < a.dirty_y1; y++) {
 					uint32_t *dst = s.canvas + (size_t)(s.l.y0 + y) * lw + s.l.x0;
@@ -201,7 +211,7 @@ static int run(const char *dir, int ipc_fd)
 		}
 
 		if (status_dirty) {
-			fill(&s, 0, band_y, lw, band_h, GROUND);
+			fill(&s, 0, band_y, lw, band_h, ground);
 			char line[IPC_MAX];
 			int tw = text_fit(status, lw - 16, scale, line, sizeof(line));
 			if (tw)
