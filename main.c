@@ -10,9 +10,11 @@
 //   archr-splash quit        stop (sway does this before it takes the screen)
 //
 // msg and quit return 1 when no splash is running, at once.
+#define _GNU_SOURCE /* SCHED_IDLE */
 #include <errno.h>
 #include <fcntl.h>
 #include <linux/fb.h>
+#include <sched.h>
 #include <signal.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -281,6 +283,9 @@ static int start(int argc, char **argv)
 		if (chdir("/") != 0)
 			return 1;
 	}
+	/* The boot comes first: draw only with CPU time nobody else wants. */
+	struct sched_param sp = {0};
+	sched_setscheduler(0, SCHED_IDLE, &sp);
 	signal(SIGTERM, on_signal);
 	signal(SIGINT, on_signal);
 	signal(SIGHUP, SIG_IGN);
