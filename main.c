@@ -52,10 +52,15 @@ struct screen {
 	uint32_t *canvas; /* logical_w x logical_h */
 };
 
-static uint32_t rgb565_to_xrgb(uint16_t c)
+static uint32_t lut565[65536];
+
+static void lut_init(void)
 {
-	uint32_t r = (c >> 11) & 31, g = (c >> 5) & 63, b = c & 31;
-	return 0xff000000u | (r << 3 | r >> 2) << 16 | (g << 2 | g >> 4) << 8 | (b << 3 | b >> 2);
+	for (uint32_t c = 0; c < 65536; c++) {
+		uint32_t r = (c >> 11) & 31, g = (c >> 5) & 63, b = c & 31;
+		lut565[c] = 0xff000000u | (r << 3 | r >> 2) << 16 | (g << 2 | g >> 4) << 8 |
+			    (b << 3 | b >> 2);
+	}
 }
 
 /* Copy canvas rows [y0, y1) to the framebuffer, rotated as the panel is. */
@@ -148,6 +153,8 @@ static int run(const char *dir, int ipc_fd)
 		}
 	}
 	int fps = have_anim ? a.fps : 25;
+	if (have_anim)
+		lut_init();
 
 	/* Status line and bar along the bottom. */
 	int scale = lh >= 600 ? 2 : 1;
@@ -158,6 +165,7 @@ static int run(const char *dir, int ipc_fd)
 	int text_y = bar_y - 6 * scale - text_h;
 	int band_y = text_y, band_h = lh - text_y;
 	char status[IPC_MAX] = "";
+	int status_dirty = 1;
 
 	blit_rows(&s, 0, lh);
 	long t0 = now_ms();
@@ -168,31 +176,37 @@ static int run(const char *dir, int ipc_fd)
 		while (ipc_recv(ipc_fd, cmd, sizeof(cmd)) > 0) {
 			if (cmd[0] == 'Q')
 				stop = 1;
-			else if (cmd[0] == 'M' && cmd[1] == ' ')
+			else if (cmd[0] == 'M' && cmd[1] == ' ') {
 				snprintf(status, sizeof(status), "%s", cmd + 2);
+				status_dirty = 1;
+			}
 		}
 		if (stop)
 			break;
 
 		if (have_anim) {
 			if (anim_next(&a, frame) == 0) {
-				for (int y = 0; y < a.height; y++) {
+				/* only the rows this frame changed */
+				for (int y = a.dirty_y0; y < a.dirty_y1; y++) {
 					uint32_t *dst = s.canvas + (size_t)(s.l.y0 + y) * lw + s.l.x0;
 					const uint16_t *src = frame + (size_t)y * a.width;
 					for (int x = 0; x < a.width; x++)
-						dst[x] = rgb565_to_xrgb(src[x]);
+						dst[x] = lut565[src[x]];
 				}
-				blit_rows(&s, s.l.y0, s.l.y0 + a.height);
+				if (a.dirty_y1 > a.dirty_y0)
+					blit_rows(&s, s.l.y0 + a.dirty_y0, s.l.y0 + a.dirty_y1);
 			} else {
 				have_anim = 0; /* cut short: keep the last good frame */
 			}
 		}
 
-		fill(&s, 0, band_y, lw, band_h, GROUND);
-		char line[IPC_MAX];
-		int tw = text_fit(status, lw - 16, scale, line, sizeof(line));
-		if (tw)
-			text_draw(s.canvas, lw, (lw - tw) / 2, text_y, line, TEXT_RGB, scale);
+		if (status_dirty) {
+			fill(&s, 0, band_y, lw, band_h, GROUND);
+			char line[IPC_MAX];
+			int tw = text_fit(status, lw - 16, scale, line, sizeof(line));
+			if (tw)
+				text_draw(s.canvas, lw, (lw - tw) / 2, text_y, line, TEXT_RGB, scale);
+		}
 		fill(&s, bar_x, bar_y, bar_w, bar_h, BAR_TRACK);
 		int seg = bar_w * 35 / 100;
 		long ph = (now_ms() - t0) % BAR_PERIOD_MS;
@@ -203,7 +217,11 @@ static int run(const char *dir, int ipc_fd)
 		int x0 = sx < 0 ? 0 : sx, x1 = sx + seg > bar_w ? bar_w : sx + seg;
 		if (x1 > x0)
 			fill(&s, bar_x + x0, bar_y, x1 - x0, bar_h, BAR_RUN);
-		blit_rows(&s, band_y, lh);
+		if (status_dirty)
+			blit_rows(&s, band_y, lh);
+		else
+			blit_rows(&s, bar_y, bar_y + bar_h);
+		status_dirty = 0;
 
 		next.tv_nsec += 1000000000L / fps;
 		while (next.tv_nsec >= 1000000000L) {

@@ -12,6 +12,8 @@
 struct anim {
 	int width, height, fps;
 	int intro_frames, loop_frames;
+	/* rows [dirty_y0, dirty_y1) changed by the last anim_next */
+	int dirty_y0, dirty_y1;
 	/* private */
 	FILE *f;
 	long intro_off, loop_off;

@@ -60,6 +60,19 @@ static void test_anim_roundtrip(void)
 	free(want);
 }
 
+static void test_anim_dirty_rows(void)
+{
+	/* frame 1 differs from frame 0 at pixels 5 (row 0) and 20 (row 2) */
+	struct anim a;
+	uint16_t frame[32];
+	CHECK(anim_open("tests/tiny.anim", &a) == 0);
+	CHECK(anim_next(&a, frame) == 0);
+	CHECK(a.dirty_y0 == 0 && a.dirty_y1 == 4); /* key frame: all rows */
+	CHECK(anim_next(&a, frame) == 0);
+	CHECK(a.dirty_y0 == 0 && a.dirty_y1 == 3);
+	anim_close(&a);
+}
+
 static void test_anim_truncated(void)
 {
 	long n;
@@ -155,6 +168,7 @@ static void test_text_draw(void)
 int main(void)
 {
 	test_anim_roundtrip();
+	test_anim_dirty_rows();
 	test_anim_truncated();
 	test_layout_pick();
 	test_layout_portrait();

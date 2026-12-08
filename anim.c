@@ -106,6 +106,8 @@ int anim_next(struct anim *a, uint16_t *frame)
 		return -1;
 	uint32_t spans = le32(a->out + a->out_pos);
 	a->out_pos += 4;
+	a->dirty_y0 = a->height;
+	a->dirty_y1 = 0;
 	for (uint32_t i = 0; i < spans; i++) {
 		if (need(a, 6) != 0)
 			return -1;
@@ -114,6 +116,10 @@ int anim_next(struct anim *a, uint16_t *frame)
 		a->out_pos += 6;
 		if (y >= a->height || x + n > a->width)
 			return -1;
+		if (y < a->dirty_y0)
+			a->dirty_y0 = y;
+		if (y + 1 > a->dirty_y1)
+			a->dirty_y1 = y + 1;
 		if (need(a, (size_t)n * 2) != 0)
 			return -1;
 		memcpy(frame + (size_t)y * a->width + x, a->out + a->out_pos, (size_t)n * 2);
