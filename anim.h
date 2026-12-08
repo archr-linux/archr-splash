@@ -1,0 +1,35 @@
+// SPDX-License-Identifier: GPL-2.0
+// Copyright (C) 2026-present ArchR (https://github.com/archr-linux/Arch-R)
+#ifndef ANIM_H
+#define ANIM_H
+
+#include <stddef.h>
+#include <stdint.h>
+#include <stdio.h>
+
+/* An .anim v2 file (tools/encode_anim.py): the intro once, then the loop
+ * forever, decoded record by record from its two zstd streams. */
+struct anim {
+	int width, height, fps;
+	int intro_frames, loop_frames;
+	/* private */
+	FILE *f;
+	long intro_off, loop_off;
+	size_t intro_zsize, loop_zsize;
+	void *dctx;
+	uint8_t *zbuf;       /* compressed stream being played */
+	size_t zlen;
+	uint8_t *out;        /* decompressed bytes not consumed yet */
+	size_t out_cap, out_len, out_pos;
+	size_t zpos;
+	int in_loop, frame_in_stream;
+};
+
+/* 0 on success; -1 when the file is missing or its header is bad. */
+int anim_open(const char *path, struct anim *a);
+/* Apply the next record to frame (width x height RGB565). 0 on success,
+ * -1 when the data is cut short or corrupt: keep showing the last frame. */
+int anim_next(struct anim *a, uint16_t *frame);
+void anim_close(struct anim *a);
+
+#endif

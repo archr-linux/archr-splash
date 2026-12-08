@@ -1,0 +1,169 @@
+// SPDX-License-Identifier: GPL-2.0
+// Copyright (C) 2026-present ArchR (https://github.com/archr-linux/Arch-R)
+//
+// Host tests for the splash core: .anim decoding, layout and text.
+// Run from the repository root: make test
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "anim.h"
+#include "layout.h"
+#include "text.h"
+
+static int failures;
+#define CHECK(cond)                                                            \
+	do {                                                                   \
+		if (!(cond)) {                                                 \
+			fprintf(stderr, "%s:%d: CHECK(%s) failed\n", __FILE__, \
+				__LINE__, #cond);                              \
+			failures++;                                            \
+		}                                                              \
+	} while (0)
+
+static uint8_t *read_all(const char *path, long *len)
+{
+	FILE *f = fopen(path, "rb");
+	if (!f)
+		return NULL;
+	fseek(f, 0, SEEK_END);
+	*len = ftell(f);
+	fseek(f, 0, SEEK_SET);
+	uint8_t *buf = malloc(*len);
+	if (fread(buf, 1, *len, f) != (size_t)*len) {
+		free(buf);
+		buf = NULL;
+	}
+	fclose(f);
+	return buf;
+}
+
+static void test_anim_roundtrip(void)
+{
+	struct anim a;
+	long n;
+	uint8_t *want = read_all("tests/tiny-frames.bin", &n);
+	CHECK(want != NULL);
+	CHECK(anim_open("tests/tiny.anim", &a) == 0);
+	CHECK(a.width == 8 && a.height == 4 && a.fps == 25);
+	CHECK(a.intro_frames == 2 && a.loop_frames == 2);
+	uint16_t frame[32];
+	size_t fsz = sizeof(frame);
+	/* intro 0, intro 1, loop 0, loop 1, then the loop again */
+	int order[] = {0, 1, 2, 3, 2, 3, 2};
+	for (int i = 0; i < 7; i++) {
+		CHECK(anim_next(&a, frame) == 0);
+		CHECK(memcmp(frame, want + order[i] * fsz, fsz) == 0);
+	}
+	anim_close(&a);
+	free(want);
+}
+
+static void test_anim_truncated(void)
+{
+	long n;
+	uint8_t *data = read_all("tests/tiny.anim", &n);
+	CHECK(data != NULL);
+	const char *cut = "tests/tiny-cut.anim";
+	FILE *f = fopen(cut, "wb");
+	fwrite(data, 1, n - 6, f);
+	fclose(f);
+	free(data);
+
+	struct anim a;
+	uint16_t frame[32];
+	if (anim_open(cut, &a) == 0) {
+		int bad = 0;
+		for (int i = 0; i < 6; i++)
+			if (anim_next(&a, frame) != 0)
+				bad = 1;
+		CHECK(bad);
+		anim_close(&a);
+	}
+	remove(cut);
+	CHECK(anim_open("tests/does-not-exist.anim", &a) == -1);
+}
+
+static const int ART[] = {480, 640, 720, 1024};
+
+static void test_layout_pick(void)
+{
+	struct layout l = layout_pick(640, 480, 0, ART, 4);
+	CHECK(l.art_w == 640 && l.art_h == 360);
+	CHECK(l.x0 == 0 && l.y0 == 60);
+	CHECK(l.logical_w == 640 && l.logical_h == 480);
+
+	l = layout_pick(854, 480, 0, ART, 4);
+	CHECK(l.art_w == 720 && l.art_h == 404 && l.x0 == 67 && l.y0 == 38);
+
+	l = layout_pick(720, 720, 0, ART, 4);
+	CHECK(l.art_w == 720 && l.y0 == (720 - 404) / 2);
+
+	l = layout_pick(480, 320, 0, ART, 4);
+	CHECK(l.art_w == 480 && l.art_h == 270 && l.y0 == 25);
+
+	l = layout_pick(1024, 768, 0, ART, 4);
+	CHECK(l.art_w == 1024 && l.art_h == 576 && l.y0 == 96);
+
+	l = layout_pick(320, 240, 0, ART, 4);
+	CHECK(l.art_w == 0); /* smaller than every art: ground only */
+}
+
+static void test_layout_portrait(void)
+{
+	struct layout l = layout_pick(720, 1280, 90, ART, 4);
+	CHECK(l.logical_w == 1280 && l.logical_h == 720);
+	CHECK(l.art_w == 1024 && l.art_h == 576);
+	CHECK(l.x0 == 128 && l.y0 == 72);
+	CHECK(l.rotation == 90);
+}
+
+static void test_text_fit(void)
+{
+	char in[201];
+	memset(in, 'x', 200);
+	in[200] = 0;
+	char out[256];
+	int w = text_fit(in, 640, 1, out, sizeof(out));
+	size_t len = strlen(out);
+	CHECK(w <= 640);
+	CHECK(len >= 3 && strcmp(out + len - 3, "...") == 0);
+	CHECK(w == (int)len * 8);
+
+	w = text_fit("Starting services...", 640, 2, out, sizeof(out));
+	CHECK(strcmp(out, "Starting services...") == 0);
+	CHECK(w == 20 * 16);
+}
+
+static void test_text_draw(void)
+{
+	uint32_t fb[16 * 16];
+	memset(fb, 0, sizeof(fb));
+	text_draw(fb, 16, 0, 0, "I", 0xff6f8aa8, 1);
+	int lit = 0;
+	for (int i = 0; i < 16 * 16; i++)
+		if (fb[i] == 0xff6f8aa8)
+			lit++;
+	CHECK(lit > 0);
+	/* nothing drawn past the 8x16 cell */
+	for (int y = 0; y < 16; y++)
+		for (int x = 8; x < 16; x++)
+			CHECK(fb[y * 16 + x] == 0);
+}
+
+int main(void)
+{
+	test_anim_roundtrip();
+	test_anim_truncated();
+	test_layout_pick();
+	test_layout_portrait();
+	test_text_fit();
+	test_text_draw();
+	if (failures) {
+		fprintf(stderr, "%d check(s) failed\n", failures);
+		return 1;
+	}
+	puts("test_core: all passed");
+	return 0;
+}

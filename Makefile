@@ -1,35 +1,44 @@
-# Source files to be compiled
-SRCS=main.c fbsplash.c svg_parser.c svg_renderer.c dt_rotation.c
+# SPDX-License-Identifier: GPL-2.0
+# Copyright (C) 2026-present ArchR (https://github.com/archr-linux/Arch-R)
 
-# Generate object file names from source files by replacing .c with .o
+CORE=anim.c layout.c text.c font8x16.c
+SRCS=main.c ipc.c dt_rotation.c $(CORE)
 OBJS=$(SRCS:.c=.o)
+TARGET=archr-splash
 
-# Name of the final executable
-TARGET=rocknix-splash
+# libzstd is linked statically: the binary also runs from the initramfs.
+ZSTD_LIBS?=-l:libzstd.a
 
-# Installation directory
 PREFIX=/usr
 BINDIR=$(PREFIX)/bin
+DATADIR=$(PREFIX)/share/archr-splash
 
-# Declare phony targets that don't represent actual files
-.PHONY: all clean install
+CFLAGS+=-std=gnu11 -Wall -Wextra -O2
 
-# Default target that builds everything
+.PHONY: all clean install test
+
 all: $(TARGET)
 
-# Link object files to create the final executable
 $(TARGET): $(OBJS)
-	$(CC) $(OBJS) -o $(TARGET) $(LDFLAGS)
+	$(CC) $(OBJS) -o $(TARGET) $(LDFLAGS) $(ZSTD_LIBS)
 
-# Generic rule for compiling .c files into .o files
 %.o: %.c
 	$(CC) $(CFLAGS) -c $< -o $@
 
-# Install the executable
 install: $(TARGET)
-	install -d $(DESTDIR)$(BINDIR)
+	install -d $(DESTDIR)$(BINDIR) $(DESTDIR)$(DATADIR)
 	install -m 755 $(TARGET) $(DESTDIR)$(BINDIR)
+	install -m 644 assets/*.anim $(DESTDIR)$(DATADIR)
 
-# Clean target removes all generated files
+# Host tests (cc, the system libzstd).
+HOSTCC?=cc
+TEST_CFLAGS=-std=gnu11 -Wall -Wextra -O1 -g -I.
+test:
+	$(HOSTCC) $(TEST_CFLAGS) tests/test_core.c $(CORE) -lzstd -o tests/test_core
+	./tests/test_core
+	@if [ -f tests/test_ipc.c ]; then \
+		$(HOSTCC) $(TEST_CFLAGS) tests/test_ipc.c ipc.c -o tests/test_ipc && ./tests/test_ipc; \
+	fi
+
 clean:
-	rm -f $(OBJS) $(TARGET)
+	rm -f $(OBJS) $(TARGET) tests/test_core tests/test_ipc

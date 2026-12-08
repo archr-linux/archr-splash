@@ -1,1 +1,5 @@
 __pycache__/
+tests/test_core
+tests/test_ipc
+*.o
+archr-splash
