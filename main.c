@@ -1,155 +1,275 @@
+// SPDX-License-Identifier: GPL-2.0
+// Copyright (C) 2026-present ArchR (https://github.com/archr-linux/Arch-R)
+//
+// archr-splash: the Pixel Odyssey boot screen.
+//
+//   archr-splash start [--data DIR] [--foreground]
+//       play the animation on /dev/fb0 until "quit" (default DIR
+//       /usr/share/archr-splash, files odyssey-<width>.anim)
+//   archr-splash msg TEXT    show TEXT as the current boot step
+//   archr-splash quit        stop (sway does this before it takes the screen)
+//
+// msg and quit return 1 when no splash is running, at once.
+#include <errno.h>
+#include <fcntl.h>
+#include <linux/fb.h>
+#include <signal.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
-#include <unistd.h>
-#include <errno.h>
 #include <string.h>
-#include "fbsplash.h"
-#include "svg_parser.h"
-#include "svg_renderer.h"
+#include <sys/ioctl.h>
+#include <sys/mman.h>
+#include <time.h>
+#include <unistd.h>
+
+#include "anim.h"
 #include "dt_rotation.h"
+#include "ipc.h"
+#include "layout.h"
+#include "text.h"
 
-/*
- * SVG path data for rendering the "ARCH R" logo
- * Generated from Quantico Bold font (https://fonts.google.com/specimen/Quantico)
- * Coordinate space: 1284 x 500
- *
- * Index meaning:
- * 0: "A" - blue
- * 1: "R" - blue
- * 2: "C" - blue
- * 3: "H" - blue
- * 4: "R" - white (separated by gap)
- */
-const char *svg_paths[] = {
-    /* A (Quantico Bold) */
-    "M 180.9 130.0 L 266.6 370.0 L 219.3 370.0 L 201.1 318.2 L 111.3 318.2 L 93.1 370.0 L 45.8 370.0 L 131.5 130.0 Z M 155.8 190.3 L 125.7 277.1 L 186.3 277.1 L 156.5 190.3 Z",
-    /* R (Quantico Bold) */
-    "M 485.7 370.0 L 432.9 370.0 L 381.4 279.5 L 351.6 279.5 L 351.6 370.0 L 303.6 370.0 L 303.6 130.0 L 433.5 130.0 L 473.3 153.0 L 473.3 256.5 L 433.5 279.5 Z M 351.6 171.1 L 351.6 238.3 L 425.3 238.3 L 425.3 171.1 Z",
-    /* C (Quantico Bold) */
-    "M 662.9 299.7 L 710.9 299.7 L 710.9 348.7 L 671.1 371.7 L 574.1 371.7 L 534.3 348.7 L 534.3 151.3 L 574.1 128.3 L 671.1 128.3 L 710.9 151.3 L 710.9 200.3 L 662.9 200.3 L 662.9 169.4 L 582.3 169.4 L 582.3 330.6 L 662.9 330.6 Z",
-    /* H (Quantico Bold) */
-    "M 816.5 267.1 L 816.5 370.0 L 768.5 370.0 L 768.5 130.0 L 816.5 130.0 L 816.5 226.0 L 910.8 226.0 L 910.8 130.0 L 958.8 130.0 L 958.8 370.0 L 910.8 370.0 L 910.8 267.1 Z",
-    /* R white (Quantico Bold) - separated by larger gap */
-    "M 1226.6 370.0 L 1173.8 370.0 L 1122.3 279.5 L 1092.5 279.5 L 1092.5 370.0 L 1044.5 370.0 L 1044.5 130.0 L 1174.5 130.0 L 1214.2 153.0 L 1214.2 256.5 L 1174.5 279.5 Z M 1092.5 171.1 L 1092.5 238.3 L 1166.2 238.3 L 1166.2 171.1 Z"
-};
+#define GROUND 0xff0b0f14u
+#define TEXT_RGB 0xff6f8aa8u
+#define BAR_TRACK 0xff16263au
+#define BAR_RUN 0xff1e88ffu
+#define BAR_PERIOD_MS 1600
 
-/* Color definitions
- * "ARCH" = blue (#0088FF)
- * "R"    = white (#FFFFFF)
- */
-const char *svg_colors[] = {
-    "rgb(0,136,255)",   /* A - blue */
-    "rgb(0,136,255)",   /* R - blue */
-    "rgb(0,136,255)",   /* C - blue */
-    "rgb(0,136,255)",   /* H - blue */
-    "rgb(255,255,255)"  /* R - white */
-};
+static const int ART_WIDTHS[] = {480, 640, 720, 1024};
+static volatile sig_atomic_t stop;
 
-/* Glow colors: dimmer versions for the subtle glow effect */
-const char *glow_colors[] = {
-    "rgb(0,48,112)",    /* A - dim blue glow */
-    "rgb(0,48,112)",    /* R - dim blue glow */
-    "rgb(0,48,112)",    /* C - dim blue glow */
-    "rgb(0,48,112)",    /* H - dim blue glow */
-    "rgb(80,80,112)"    /* R - dim gray-blue glow */
-};
-
-#define NUM_PATHS (sizeof(svg_paths) / sizeof(svg_paths[0]))
-
-/* Apply a subtle glow by rendering the paths at small offsets with dim color */
-static void render_glow(Framebuffer *fb, DisplayInfo *display_info, int rotation) {
-    const float glow_offsets[][2] = {
-        {-3, -3}, {-3, 0}, {-3, 3},
-        { 0, -3},          { 0, 3},
-        { 3, -3}, { 3, 0}, { 3, 3},
-        {-2, -2}, {-2, 2}, { 2, -2}, { 2, 2},
-        {-1, -1}, {-1, 1}, { 1, -1}, { 1, 1}
-    };
-    const int num_offsets = sizeof(glow_offsets) / sizeof(glow_offsets[0]);
-
-    for (size_t i = 0; i < NUM_PATHS; i++) {
-        for (int g = 0; g < num_offsets; g++) {
-            SVGPath *svg = parse_svg_path(svg_paths[i], glow_colors[i]);
-            if (!svg) continue;
-
-            /* Offset all points for glow effect */
-            for (uint32_t p = 0; p < svg->num_paths; p++) {
-                for (uint32_t j = 0; j < svg->paths[p].num_points; j++) {
-                    svg->paths[p].points[j].x += glow_offsets[g][0];
-                    svg->paths[p].points[j].y += glow_offsets[g][1];
-                }
-            }
-
-            if (rotation)
-                rotate_svg_path(svg, rotation);
-
-            render_svg_path(fb, svg, display_info);
-            free_svg_path(svg);
-        }
-    }
+static void on_signal(int sig)
+{
+	(void)sig;
+	stop = 1;
 }
 
-/*
- * Main program entry point
- */
-int main(void) {
-    const char *fb_device = "/dev/fb0";
+struct screen {
+	uint8_t *fb;
+	int fb_w, fb_h, stride; /* stride in pixels */
+	size_t fb_len;
+	struct layout l;
+	uint32_t *canvas; /* logical_w x logical_h */
+};
 
-    /* Get rotation from device tree */
-    int rotation = get_display_rotation();
+static uint32_t rgb565_to_xrgb(uint16_t c)
+{
+	uint32_t r = (c >> 11) & 31, g = (c >> 5) & 63, b = c & 31;
+	return 0xff000000u | (r << 3 | r >> 2) << 16 | (g << 2 | g >> 4) << 8 | (b << 3 | b >> 2);
+}
 
-    /* Check framebuffer device accessibility */
-    if (access(fb_device, R_OK | W_OK) != 0) {
-        fprintf(stderr, "Cannot access %s: %s\n", fb_device, strerror(errno));
-        return 1;
-    }
+/* Copy canvas rows [y0, y1) to the framebuffer, rotated as the panel is. */
+static void blit_rows(struct screen *s, int y0, int y1)
+{
+	uint32_t *fb = (uint32_t *)s->fb;
+	int lw = s->l.logical_w;
+	for (int ly = y0; ly < y1; ly++) {
+		const uint32_t *src = s->canvas + (size_t)ly * lw;
+		switch (s->l.rotation) {
+		case 90:
+			for (int lx = 0; lx < lw; lx++)
+				fb[(size_t)lx * s->stride + (s->fb_w - 1 - ly)] = src[lx];
+			break;
+		case 180:
+			for (int lx = 0; lx < lw; lx++)
+				fb[(size_t)(s->fb_h - 1 - ly) * s->stride + (s->fb_w - 1 - lx)] = src[lx];
+			break;
+		case 270:
+			for (int lx = 0; lx < lw; lx++)
+				fb[(size_t)(s->fb_h - 1 - lx) * s->stride + ly] = src[lx];
+			break;
+		default:
+			memcpy(fb + (size_t)ly * s->stride, src, (size_t)lw * 4);
+		}
+	}
+}
 
-    /* Initialize framebuffer */
-    Framebuffer *fb = fb_init(fb_device);
-    if (!fb) {
-        fprintf(stderr, "Failed to initialize framebuffer\n");
-        return 1;
-    }
+static void fill(struct screen *s, int x, int y, int w, int h, uint32_t c)
+{
+	for (int j = y; j < y + h; j++)
+		for (int i = x; i < x + w; i++)
+			s->canvas[(size_t)j * s->l.logical_w + i] = c;
+}
 
-    /* Calculate display parameters */
-    DisplayInfo *display_info = calculate_display_info(fb);
-    if (!display_info) {
-        fprintf(stderr, "Failed to calculate display information\n");
-        fb_cleanup(fb);
-        return 1;
-    }
+static long now_ms(void)
+{
+	struct timespec t;
+	clock_gettime(CLOCK_MONOTONIC, &t);
+	return t.tv_sec * 1000L + t.tv_nsec / 1000000L;
+}
 
-    /* Clear screen to black */
-    for (uint32_t y = 0; y < fb->vinfo.yres; y++) {
-        for (uint32_t x = 0; x < fb->vinfo.xres; x++) {
-            set_pixel(fb, x, y, 0x00000000);
-        }
-    }
+static int open_screen(struct screen *s)
+{
+	int fd = open("/dev/fb0", O_RDWR | O_CLOEXEC);
+	if (fd < 0)
+		return -1;
+	struct fb_var_screeninfo v;
+	struct fb_fix_screeninfo f;
+	if (ioctl(fd, FBIOGET_VSCREENINFO, &v) || ioctl(fd, FBIOGET_FSCREENINFO, &f) ||
+	    v.bits_per_pixel != 32) {
+		close(fd);
+		return -1;
+	}
+	s->fb_w = v.xres;
+	s->fb_h = v.yres;
+	s->stride = f.line_length / 4;
+	s->fb_len = (size_t)f.line_length * v.yres;
+	/* Show the first page: earlier boot output may have panned away. */
+	if (v.yoffset || v.xoffset) {
+		v.xoffset = v.yoffset = 0;
+		ioctl(fd, FBIOPAN_DISPLAY, &v);
+	}
+	s->fb = mmap(NULL, s->fb_len, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
+	close(fd);
+	return s->fb == MAP_FAILED ? -1 : 0;
+}
 
-    /* Render glow effect first (underneath the main logo) */
-    render_glow(fb, display_info, rotation);
+static int run(const char *dir, int ipc_fd)
+{
+	struct screen s = {0};
+	if (open_screen(&s) != 0)
+		return 0; /* no framebuffer we can draw on: boot goes on as text */
+	s.l = layout_pick(s.fb_w, s.fb_h, get_display_rotation(), ART_WIDTHS, 4);
+	int lw = s.l.logical_w, lh = s.l.logical_h;
+	s.canvas = malloc((size_t)lw * lh * 4);
+	if (!s.canvas)
+		return 0;
+	fill(&s, 0, 0, lw, lh, GROUND);
 
-    /* Render main logo paths on top */
-    for (size_t i = 0; i < NUM_PATHS; i++) {
-        SVGPath *svg = parse_svg_path(svg_paths[i], svg_colors[i]);
-        if (!svg) {
-            fprintf(stderr, "Failed to parse SVG path %zu\n", i);
-            continue;
-        }
+	struct anim a;
+	uint16_t *frame = NULL;
+	int have_anim = 0;
+	if (s.l.art_w) {
+		char path[512];
+		snprintf(path, sizeof(path), "%s/odyssey-%d.anim", dir, s.l.art_w);
+		if (anim_open(path, &a) == 0 && a.width == s.l.art_w && a.height == s.l.art_h) {
+			frame = calloc((size_t)a.width * a.height, 2);
+			have_anim = frame != NULL;
+		}
+	}
+	int fps = have_anim ? a.fps : 25;
 
-        if (rotation)
-            rotate_svg_path(svg, rotation);
+	/* Status line and bar along the bottom. */
+	int scale = lh >= 600 ? 2 : 1;
+	int bar_h = lh / 160 > 2 ? lh / 160 : 2;
+	int bar_w = lw * 40 / 100, bar_x = (lw - bar_w) / 2;
+	int bar_y = lh - lh * 5 / 100 - bar_h;
+	int text_h = TEXT_CELL_H * scale;
+	int text_y = bar_y - 6 * scale - text_h;
+	int band_y = text_y, band_h = lh - text_y;
+	char status[IPC_MAX] = "";
 
-        render_svg_path(fb, svg, display_info);
-        free_svg_path(svg);
-    }
+	blit_rows(&s, 0, lh);
+	long t0 = now_ms();
+	struct timespec next;
+	clock_gettime(CLOCK_MONOTONIC, &next);
+	while (!stop) {
+		char cmd[IPC_MAX];
+		while (ipc_recv(ipc_fd, cmd, sizeof(cmd)) > 0) {
+			if (cmd[0] == 'Q')
+				stop = 1;
+			else if (cmd[0] == 'M' && cmd[1] == ' ')
+				snprintf(status, sizeof(status), "%s", cmd + 2);
+		}
+		if (stop)
+			break;
 
-    /* Flush changes to the framebuffer */
-    fb_flush(fb);
+		if (have_anim) {
+			if (anim_next(&a, frame) == 0) {
+				for (int y = 0; y < a.height; y++) {
+					uint32_t *dst = s.canvas + (size_t)(s.l.y0 + y) * lw + s.l.x0;
+					const uint16_t *src = frame + (size_t)y * a.width;
+					for (int x = 0; x < a.width; x++)
+						dst[x] = rgb565_to_xrgb(src[x]);
+				}
+				blit_rows(&s, s.l.y0, s.l.y0 + a.height);
+			} else {
+				have_anim = 0; /* cut short: keep the last good frame */
+			}
+		}
 
-    /* Clean up */
-    free(display_info);
-    fb_cleanup(fb);
+		fill(&s, 0, band_y, lw, band_h, GROUND);
+		char line[IPC_MAX];
+		int tw = text_fit(status, lw - 16, scale, line, sizeof(line));
+		if (tw)
+			text_draw(s.canvas, lw, (lw - tw) / 2, text_y, line, TEXT_RGB, scale);
+		fill(&s, bar_x, bar_y, bar_w, bar_h, BAR_TRACK);
+		int seg = bar_w * 35 / 100;
+		long ph = (now_ms() - t0) % BAR_PERIOD_MS;
+		/* CSS: translateX(-100% .. 290%) of the segment, eased in-out */
+		double p = (double)ph / BAR_PERIOD_MS;
+		p = p < 0.5 ? 2 * p * p : 1 - (2 - 2 * p) * (2 - 2 * p) / 2;
+		int sx = (int)(-seg + p * (seg * 3.9));
+		int x0 = sx < 0 ? 0 : sx, x1 = sx + seg > bar_w ? bar_w : sx + seg;
+		if (x1 > x0)
+			fill(&s, bar_x + x0, bar_y, x1 - x0, bar_h, BAR_RUN);
+		blit_rows(&s, band_y, lh);
 
-    return 0;
+		next.tv_nsec += 1000000000L / fps;
+		while (next.tv_nsec >= 1000000000L) {
+			next.tv_nsec -= 1000000000L;
+			next.tv_sec++;
+		}
+		while (clock_nanosleep(CLOCK_MONOTONIC, TIMER_ABSTIME, &next, NULL) == EINTR && !stop)
+			;
+	}
+	if (have_anim || frame)
+		anim_close(&a);
+	free(frame);
+	munmap(s.fb, s.fb_len);
+	free(s.canvas);
+	return 0;
+}
+
+static int start(int argc, char **argv)
+{
+	const char *dir = "/usr/share/archr-splash";
+	int foreground = 0;
+	for (int i = 2; i < argc; i++) {
+		if (!strcmp(argv[i], "--data") && i + 1 < argc)
+			dir = argv[++i];
+		else if (!strcmp(argv[i], "--foreground"))
+			foreground = 1;
+	}
+	int fd = ipc_bind(IPC_NAME);
+	if (fd < 0)
+		return 0; /* one is running already */
+	if (!foreground) {
+		pid_t pid = fork();
+		if (pid < 0)
+			return 1;
+		if (pid > 0)
+			return 0;
+		setsid();
+		int null = open("/dev/null", O_RDWR);
+		if (null >= 0) {
+			dup2(null, 0);
+			dup2(null, 1);
+			dup2(null, 2);
+			if (null > 2)
+				close(null);
+		}
+		/* Not keep the initramfs or a mount busy. */
+		if (chdir("/") != 0)
+			return 1;
+	}
+	signal(SIGTERM, on_signal);
+	signal(SIGINT, on_signal);
+	signal(SIGHUP, SIG_IGN);
+	return run(dir, fd);
+}
+
+int main(int argc, char **argv)
+{
+	if (argc >= 2 && !strcmp(argv[1], "start"))
+		return start(argc, argv);
+	if (argc >= 3 && !strcmp(argv[1], "msg")) {
+		char m[IPC_MAX];
+		snprintf(m, sizeof(m), "M %s", argv[2]);
+		return ipc_send(IPC_NAME, m) == 0 ? 0 : 1;
+	}
+	if (argc >= 2 && !strcmp(argv[1], "quit"))
+		return ipc_send(IPC_NAME, "Q") == 0 ? 0 : 1;
+	fprintf(stderr, "usage: archr-splash start [--data DIR] [--foreground] | msg TEXT | quit\n");
+	return 2;
 }
