@@ -35,9 +35,6 @@
 /* the art's corner (#010519) as RGB565 shows it, before the first frame */
 #define GROUND 0xff000418u
 #define TEXT_RGB 0xff6f8aa8u
-#define BAR_TRACK 0xff16263au
-#define BAR_RUN 0xff1e88ffu
-#define BAR_PERIOD_MS 1600
 
 /* The art on disk: 16:9 first (view box 1600 wide), then 4:3 (1440 wide).
  * zoom = width * 1000 / view-box width: how big the logo comes out. */
@@ -107,13 +104,6 @@ static void fill(struct screen *s, int x, int y, int w, int h, uint32_t c)
 			s->canvas[(size_t)j * s->l.logical_w + i] = c;
 }
 
-static long now_ms(void)
-{
-	struct timespec t;
-	clock_gettime(CLOCK_MONOTONIC, &t);
-	return t.tv_sec * 1000L + t.tv_nsec / 1000000L;
-}
-
 static int open_screen(struct screen *s)
 {
 	int fd = open("/dev/fb0", O_RDWR | O_CLOEXEC);
@@ -175,10 +165,10 @@ static int run(const char *dir, int ipc_fd)
 	if (have_anim)
 		lut_init();
 
-	/* Status line and bar along the bottom. */
+	/* Status line along the bottom (the art's own dots show progress;
+	 * the line keeps the place the old bar gave it). */
 	int scale = lh >= 600 ? 2 : 1;
 	int bar_h = lh / 160 > 2 ? lh / 160 : 2;
-	int bar_w = lw * 40 / 100, bar_x = (lw - bar_w) / 2;
 	int bar_y = lh - lh * 5 / 100 - bar_h;
 	int text_h = TEXT_CELL_H * scale;
 	int text_y = bar_y - 6 * scale - text_h;
@@ -187,7 +177,6 @@ static int run(const char *dir, int ipc_fd)
 	int status_dirty = 1;
 
 	blit_rows(&s, 0, lh);
-	long t0 = now_ms();
 	struct timespec next;
 	clock_gettime(CLOCK_MONOTONIC, &next);
 	while (!stop) {
@@ -238,20 +227,8 @@ static int run(const char *dir, int ipc_fd)
 			if (tw)
 				text_draw(s.canvas, lw, (lw - tw) / 2, text_y, line, TEXT_RGB, scale);
 		}
-		fill(&s, bar_x, bar_y, bar_w, bar_h, BAR_TRACK);
-		int seg = bar_w * 35 / 100;
-		long ph = (now_ms() - t0) % BAR_PERIOD_MS;
-		/* CSS: translateX(-100% .. 290%) of the segment, eased in-out */
-		double p = (double)ph / BAR_PERIOD_MS;
-		p = p < 0.5 ? 2 * p * p : 1 - (2 - 2 * p) * (2 - 2 * p) / 2;
-		int sx = (int)(-seg + p * (seg * 3.9));
-		int x0 = sx < 0 ? 0 : sx, x1 = sx + seg > bar_w ? bar_w : sx + seg;
-		if (x1 > x0)
-			fill(&s, bar_x + x0, bar_y, x1 - x0, bar_h, BAR_RUN);
 		if (status_dirty)
 			blit_rows(&s, band_y, lh);
-		else
-			blit_rows(&s, bar_y, bar_y + bar_h);
 		status_dirty = 0;
 
 		next.tv_nsec += 1000000000L / fps;
