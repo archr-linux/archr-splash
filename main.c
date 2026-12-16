@@ -177,8 +177,13 @@ static int run(const char *dir, int ipc_fd)
 	int status_dirty = 1;
 
 	blit_rows(&s, 0, lh);
-	struct timespec next;
-	clock_gettime(CLOCK_MONOTONIC, &next);
+	/* The animation keeps the clock: frames are due at t0 + k / fps. A
+	 * player starved by the boot (it runs as SCHED_IDLE) decodes the frames
+	 * it is late for and draws only the last, instead of playing every one
+	 * late, which on an R36S made the art crawl at half speed. */
+	struct timespec t0, next;
+	clock_gettime(CLOCK_MONOTONIC, &t0);
+	long shown = 0;
 	while (!stop) {
 		char cmd[IPC_MAX];
 		while (ipc_recv(ipc_fd, cmd, sizeof(cmd)) > 0) {
@@ -193,7 +198,13 @@ static int run(const char *dir, int ipc_fd)
 			break;
 
 		if (have_anim) {
-			if (anim_next(&a, frame) == 0) {
+			struct timespec now;
+			clock_gettime(CLOCK_MONOTONIC, &now);
+			long due = anim_frames_due((now.tv_sec - t0.tv_sec) * 1000000000LL +
+						       (now.tv_nsec - t0.tv_nsec), fps);
+			long late = due - shown;
+			shown += late > 1 ? late : 1;
+			if (anim_advance(&a, frame, late) == 0) {
 				/* The art went through RGB565: paint the rest of the screen
 				 * with its own corner colour, so there is no seam. */
 				if (lut565[frame[0]] != ground) {
@@ -231,7 +242,11 @@ static int run(const char *dir, int ipc_fd)
 			blit_rows(&s, band_y, lh);
 		status_dirty = 0;
 
-		next.tv_nsec += 1000000000L / fps;
+		if (!have_anim)
+			shown++;
+		long long at = (long long)shown * 1000000000LL / fps;
+		next.tv_sec = t0.tv_sec + (time_t)(at / 1000000000LL);
+		next.tv_nsec = t0.tv_nsec + (long)(at % 1000000000LL);
 		while (next.tv_nsec >= 1000000000L) {
 			next.tv_nsec -= 1000000000L;
 			next.tv_sec++;

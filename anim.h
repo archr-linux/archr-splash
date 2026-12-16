@@ -35,6 +35,12 @@ int anim_open(const char *path, struct anim *a);
 /* Apply the next record to frame (width x height RGB565). 0 on success,
  * -1 when the data is cut short or corrupt: keep showing the last frame. */
 int anim_next(struct anim *a, uint16_t *frame);
+/* Apply n records (at least one) and leave the union of their changed rows
+ * in dirty_y0/dirty_y1: a starved player catches up with the clock by
+ * decoding the frames it is late for and drawing only the last. */
+int anim_advance(struct anim *a, uint16_t *frame, long n);
+/* How many frames are due elapsed_ns after the first one was. */
+long anim_frames_due(long long elapsed_ns, int fps);
 void anim_close(struct anim *a);
 
 #endif

@@ -73,6 +73,39 @@ static void test_anim_dirty_rows(void)
 	anim_close(&a);
 }
 
+static void test_anim_frames_due(void)
+{
+	/* 25 fps: a frame every 40 ms; the first one is due at once */
+	CHECK(anim_frames_due(0, 25) == 1);
+	CHECK(anim_frames_due(39999999LL, 25) == 1);
+	CHECK(anim_frames_due(40000000LL, 25) == 2);
+	CHECK(anim_frames_due(4000000000LL, 25) == 101);
+	CHECK(anim_frames_due(-5, 25) == 1);
+}
+
+static void test_anim_advance_skips(void)
+{
+	/* late by two frames: the third frame lands, dirty rows of all three */
+	long n;
+	uint8_t *want = read_all("tests/tiny-frames.bin", &n);
+	CHECK(want != NULL);
+	struct anim a;
+	uint16_t frame[32];
+	size_t fsz = sizeof(frame);
+	CHECK(anim_open("tests/tiny.anim", &a) == 0);
+	CHECK(anim_next(&a, frame) == 0);
+	CHECK(anim_advance(&a, frame, 2) == 0); /* intro 1, then loop 0 */
+	CHECK(memcmp(frame, want + 2 * fsz, fsz) == 0);
+	CHECK(a.dirty_y0 == 0 && a.dirty_y1 >= 3);
+	/* one frame behaves as anim_next; zero still moves one */
+	CHECK(anim_advance(&a, frame, 1) == 0);
+	CHECK(memcmp(frame, want + 3 * fsz, fsz) == 0);
+	CHECK(anim_advance(&a, frame, 0) == 0);
+	CHECK(memcmp(frame, want + 2 * fsz, fsz) == 0);
+	anim_close(&a);
+	free(want);
+}
+
 static void test_anim_truncated(void)
 {
 	long n;
@@ -206,6 +239,8 @@ int main(void)
 {
 	test_anim_roundtrip();
 	test_anim_dirty_rows();
+	test_anim_frames_due();
+	test_anim_advance_skips();
 	test_anim_truncated();
 	test_anim_path();
 	test_layout_pick();

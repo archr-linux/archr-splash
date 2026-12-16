@@ -149,3 +149,26 @@ void anim_close(struct anim *a)
 	free(a->out);
 	memset(a, 0, sizeof(*a));
 }
+
+int anim_advance(struct anim *a, uint16_t *frame, long n)
+{
+	int y0 = a->height, y1 = 0;
+	do {
+		if (anim_next(a, frame) != 0)
+			return -1;
+		if (a->dirty_y0 < y0)
+			y0 = a->dirty_y0;
+		if (a->dirty_y1 > y1)
+			y1 = a->dirty_y1;
+	} while (--n > 0);
+	a->dirty_y0 = y0;
+	a->dirty_y1 = y1;
+	return 0;
+}
+
+long anim_frames_due(long long elapsed_ns, int fps)
+{
+	if (elapsed_ns < 0 || fps <= 0)
+		return 1;
+	return (long)(elapsed_ns * fps / 1000000000LL) + 1;
+}
