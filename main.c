@@ -11,7 +11,7 @@
 //   archr-splash quit        stop (sway does this before it takes the screen)
 //
 // msg and quit return 1 when no splash is running, at once.
-#define _GNU_SOURCE /* SCHED_IDLE */
+#define _GNU_SOURCE
 #include <errno.h>
 #include <fcntl.h>
 #include <linux/fb.h>
@@ -28,6 +28,7 @@
 
 #include "anim.h"
 #include "dt_rotation.h"
+#include <sys/resource.h>
 #include "ipc.h"
 #include "layout.h"
 #include "text.h"
@@ -178,7 +179,7 @@ static int run(const char *dir, int ipc_fd)
 
 	blit_rows(&s, 0, lh);
 	/* The animation keeps the clock: frames are due at t0 + k / fps. A
-	 * player starved by the boot (it runs as SCHED_IDLE) decodes the frames
+	 * player starved by the boot (it yields to the boot) decodes the frames
 	 * it is late for and draws only the last, instead of playing every one
 	 * late, which on an R36S made the art crawl at half speed. */
 	struct timespec t0, next;
@@ -294,9 +295,12 @@ static int start(int argc, char **argv)
 		if (chdir("/") != 0)
 			return 1;
 	}
-	/* The boot comes first: draw only with CPU time nobody else wants. */
-	struct sched_param sp = {0};
-	sched_setscheduler(0, SCHED_IDLE, &sp);
+	/* The boot comes first, but not to the point of a frozen screen. As
+	 * SCHED_IDLE an R36S boot left the player whole seconds without CPU
+	 * (8-12 of 25 fps with the four cores busy); at nice 10 it keeps
+	 * 24.6 fps and still yields: it spends 2% of one core (0.2 s of CPU
+	 * every 10 s) and the boot keeps the rest. */
+	setpriority(PRIO_PROCESS, 0, 10);
 	signal(SIGTERM, on_signal);
 	signal(SIGINT, on_signal);
 	signal(SIGHUP, SIG_IGN);
