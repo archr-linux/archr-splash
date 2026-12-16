@@ -27,6 +27,8 @@ struct anim {
 	int in_loop, frame_in_stream;
 };
 
+/* DIR/archeros-WIDTH.anim into buf: 0, or -1 when it does not fit. */
+int anim_path(char *buf, size_t n, const char *dir, int width);
 /* 0 on success; -1 when the file is missing or its header is bad. */
 int anim_open(const char *path, struct anim *a);
 /* Apply the next record to frame (width x height RGB565). 0 on success,

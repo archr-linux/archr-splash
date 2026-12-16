@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: GPL-2.0
 // Copyright (C) 2026-present ArchR (https://github.com/archr-linux/Arch-R)
 //
-// archr-splash: the Pixel Odyssey boot screen.
+// archr-splash: the ArcherOS boot screen (Arrow Strike).
 //
 //   archr-splash start [--data DIR] [--foreground]
 //       play the animation on /dev/fb0 until "quit" (default DIR
-//       /usr/share/archr-splash, files odyssey-<width>.anim)
+//       /usr/share/archr-splash, files archeros-<width>.anim)
 //   archr-splash msg TEXT    show TEXT as the current boot step
 //   archr-splash quit        stop (sway does this before it takes the screen)
 //
@@ -31,7 +31,8 @@
 #include "layout.h"
 #include "text.h"
 
-#define GROUND 0xff0b0f14u
+/* the art's corner (#010519) as RGB565 shows it, before the first frame */
+#define GROUND 0xff000418u
 #define TEXT_RGB 0xff6f8aa8u
 #define BAR_TRACK 0xff16263au
 #define BAR_RUN 0xff1e88ffu
@@ -149,8 +150,8 @@ static int run(const char *dir, int ipc_fd)
 	int have_anim = 0;
 	if (s.l.art_w) {
 		char path[512];
-		snprintf(path, sizeof(path), "%s/odyssey-%d.anim", dir, s.l.art_w);
-		if (anim_open(path, &a) == 0 && a.width == s.l.art_w && a.height == s.l.art_h) {
+		if (anim_path(path, sizeof(path), dir, s.l.art_w) == 0 &&
+		    anim_open(path, &a) == 0 && a.width == s.l.art_w && a.height == s.l.art_h) {
 			frame = calloc((size_t)a.width * a.height, 2);
 			have_anim = frame != NULL;
 		}

@@ -1,0 +1,446 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1440 1080" width="1440" height="1080">
+
+  <title>ArcherOS — Arrow Strike</title>
+
+  <defs>
+    <radialGradient id="bg">
+      <stop stop-color="#0A2041"></stop>
+      <stop offset="1" stop-color="#010519"></stop>
+    </radialGradient>
+
+    <linearGradient id="cyan" x2="1" y2="1">
+      <stop stop-color="#72FFFF"></stop>
+      <stop offset="1" stop-color="#00E5EF"></stop>
+    </linearGradient>
+
+    <linearGradient id="blue" x2="1" y2="1">
+      <stop stop-color="#00D8FF"></stop>
+      <stop offset="1" stop-color="#007AFF"></stop>
+    </linearGradient>
+
+    <linearGradient id="trail">
+      <stop stop-color="#00A6FF" stop-opacity="0"></stop>
+      <stop offset=".65" stop-color="#00EFFF"></stop>
+      <stop offset="1" stop-color="#FFFFFF"></stop>
+    </linearGradient>
+
+    <linearGradient id="cut">
+      <stop stop-color="#00EFFF" stop-opacity="0"></stop>
+      <stop offset=".25" stop-color="#00EFFF"></stop>
+      <stop offset=".5" stop-color="#FFFFFF"></stop>
+      <stop offset=".75" stop-color="#00EFFF"></stop>
+      <stop offset="1" stop-color="#00EFFF" stop-opacity="0"></stop>
+    </linearGradient>
+
+    <filter id="glow" x="-100%" y="-300%" width="300%" height="700%">
+      <feGaussianBlur stdDeviation="6" result="b"></feGaussianBlur>
+      <feMerge>
+        <feMergeNode in="b"></feMergeNode>
+        <feMergeNode in="SourceGraphic"></feMergeNode>
+      </feMerge>
+    </filter>
+
+    <clipPath id="top">
+      <rect x="-50" y="-10" width="850" height="62.5"></rect>
+    </clipPath>
+
+    <clipPath id="bottom">
+      <rect x="-50" y="52.5" width="850" height="70"></rect>
+    </clipPath>
+
+    <!-- ArcherOS typography -->
+
+    <path id="A" fill-rule="evenodd" d="M0 105 45 0H77L117 105H91L83 85H35L26 105Z
+         M44 63H75L61 24Z"></path>
+
+    <path id="r" d="M121 105V42L137 27H178V50H149L145 54V105Z"></path>
+
+    <path id="c" d="M181 89V42L197 27H251L246 48H209L205 52
+         V79L209 82H253L246 105H197Z"></path>
+
+    <path id="h" d="M255 105V0H279V32L285 27H319L336 43
+         V105H312V53L309 50H279V105Z"></path>
+
+    <path id="e" fill-rule="evenodd" d="M346 89V42L362 27H412L429 43V64L418 74
+         H370V81L373 84H431L424 105H362Z
+         M370 59H403L405 57V49L402 46H374L370 50Z"></path>
+
+    <path id="r2" d="M438 105V42L454 27H495V50H466L462 54V105Z"></path>
+
+    <path id="O" fill-rule="evenodd" d="M499 88V17L516 0H577L597 18V88L580 105H517Z
+         M524 78L529 82H568L572 78V26L568 22H529L524 26Z"></path>
+
+    <path id="S" d="M604 105 611 82H669L673 78V67L670 63H620
+         L604 47V17L621 0H696L689 22H633L629 26V37
+         L632 40H681L698 56V88L681 105Z"></path>
+
+    <style>
+      .wing-left {
+        animation:wingLeft .85s .15s
+          cubic-bezier(.2,.8,.25,1.15) both;
+      }
+
+      .wing-right {
+        animation:wingRight .85s .15s
+          cubic-bezier(.2,.8,.25,1.15) both;
+      }
+
+      @keyframes wingLeft {
+        from {
+          opacity:0;
+          transform:translate(-160px,100px);
+        }
+        to {
+          opacity:1;
+          transform:translate(0,0);
+        }
+      }
+
+      @keyframes wingRight {
+        from {
+          opacity:0;
+          transform:translate(160px,100px);
+        }
+        to {
+          opacity:1;
+          transform:translate(0,0);
+        }
+      }
+
+      .symbol {
+        animation:moveLogo 2s ease-in-out both;
+      }
+
+      @keyframes moveLogo {
+        0%,60% {transform:translateX(370px)}
+        100% {transform:translateX(0)}
+      }
+
+      .controls {
+        animation:controls .45s .8s both;
+      }
+
+      @keyframes controls {
+        0% {opacity:0;fill:white}
+        35% {opacity:1;fill:white}
+        100% {opacity:1;fill:#050C32}
+      }
+
+      .name {
+        animation:reveal .65s 1.45s both;
+      }
+
+      @keyframes reveal {
+        from {opacity:0;transform:translateX(55px)}
+        to {opacity:1;transform:translateX(0)}
+      }
+
+      .upper {
+        animation:sliceTop var(--duration) var(--delay)
+                  ease-in-out both;
+      }
+
+      .lower {
+        animation:sliceBottom var(--duration) var(--delay)
+                  ease-in-out both;
+      }
+
+      @keyframes sliceTop {
+        0% {transform:translate(0,0)}
+        14% {transform:translate(5px,-13px)}
+        30%,70% {transform:translate(3px,-9px)}
+        91% {transform:translate(-1px,1px)}
+        100% {transform:translate(0,0)}
+      }
+
+      @keyframes sliceBottom {
+        0% {transform:translate(0,0)}
+        14% {transform:translate(-5px,13px)}
+        30%,70% {transform:translate(-3px,9px)}
+        91% {transform:translate(1px,-1px)}
+        100% {transform:translate(0,0)}
+      }
+
+      .arrow {
+        animation:shoot 1.12s 2s linear both;
+      }
+
+      @keyframes shoot {
+        0% {
+          opacity:0;
+          transform:translateX(470px);
+        }
+        22% {
+          opacity:1;
+          transform:translateX(445px);
+        }
+        35% {
+          opacity:1;
+          transform:translateX(420px);
+        }
+        97% {
+          opacity:1;
+          transform:translateX(1510px);
+        }
+        100% {
+          opacity:0;
+          transform:translateX(1570px);
+        }
+      }
+
+      .cutline {
+        animation:cutline 1.32s 2.44s both;
+        transform-origin:510px 540px;
+      }
+
+      @keyframes cutline {
+        0% {opacity:0;transform:scaleX(0)}
+        8% {opacity:1}
+        38% {opacity:1;transform:scaleX(1)}
+        65% {opacity:.8;transform:scaleX(1)}
+        85% {opacity:1;transform:scaleX(1)}
+        100% {opacity:0;transform:scaleX(1)}
+      }
+
+      .spark {
+        animation:spark .5s var(--t) ease-out both;
+      }
+
+      @keyframes spark {
+        0% {opacity:0;transform:translate(0,0)}
+        15% {opacity:1}
+        100% {
+          opacity:0;
+          transform:translate(var(--x),var(--y));
+        }
+      }
+
+      .impact {
+        animation:impact .65s 3.56s ease-out both;
+        transform-origin:720px 540px;
+      }
+
+      @keyframes impact {
+        0% {opacity:0;transform:scale(.3)}
+        20% {opacity:.75}
+        100% {opacity:0;transform:scale(1.5)}
+      }
+
+      .loading {
+        animation:fade .6s 4s both;
+      }
+
+      @keyframes fade {
+        from {opacity:0}
+        to {opacity:1}
+      }
+
+      .dot {
+        animation:pulse 1.5s ease-in-out infinite;
+      }
+
+      @keyframes pulse {
+        0%,100% {opacity:.15}
+        50% {opacity:1}
+      }
+
+      @media(prefers-reduced-motion:reduce) {
+        * {animation:none!important}
+        .arrow,.spark,.cutline,.impact {display:none}
+      }
+    </style>
+  </defs>
+
+  <!-- Background -->
+
+  <rect width="1440" height="1080" fill="url(#bg)"></rect>
+
+  <!-- Symbol -->
+
+  <g transform="translate(350 540)">
+    <g class="symbol">
+
+      <path class="wing-left" fill="url(#cyan)" d="M0-123 -140 123 -22 65V56H-39L0 2Z"></path>
+
+      <path class="wing-right" fill="url(#blue)" d="M0-123 140 123 22 65V56H39L0 2Z"></path>
+
+      <g class="controls" fill="#050C32">
+        <path d="M-62 7H-48V21H-34V35H-48V49
+                 H-62V35H-76V21H-62Z"></path>
+        <circle cx="56" cy="12" r="8.5"></circle>
+        <circle cx="72" cy="28" r="8.5"></circle>
+        <circle cx="56" cy="44" r="8.5"></circle>
+        <circle cx="40" cy="28" r="8.5"></circle>
+      </g>
+
+    </g>
+  </g>
+
+  <!-- Typography sliced into independent halves -->
+
+  <g transform="translate(540 487.5) skewX(-15)">
+    <g class="name" fill="#FCFCFF">
+
+      <g style="--delay:2.48s;--duration:1.22s">
+        <g class="upper">
+          <use href="#A" clip-path="url(#top)"></use>
+        </g>
+        <g class="lower">
+          <use href="#A" clip-path="url(#bottom)"></use>
+        </g>
+      </g>
+
+      <g style="--delay:2.54s;--duration:1.16s">
+        <g class="upper">
+          <use href="#r" clip-path="url(#top)"></use>
+        </g>
+        <g class="lower">
+          <use href="#r" clip-path="url(#bottom)"></use>
+        </g>
+      </g>
+
+      <g style="--delay:2.59s;--duration:1.11s">
+        <g class="upper">
+          <use href="#c" clip-path="url(#top)"></use>
+        </g>
+        <g class="lower">
+          <use href="#c" clip-path="url(#bottom)"></use>
+        </g>
+      </g>
+
+      <g style="--delay:2.64s;--duration:1.06s">
+        <g class="upper">
+          <use href="#h" clip-path="url(#top)"></use>
+        </g>
+        <g class="lower">
+          <use href="#h" clip-path="url(#bottom)"></use>
+        </g>
+      </g>
+
+      <g style="--delay:2.70s;--duration:1s">
+        <g class="upper">
+          <use href="#e" clip-path="url(#top)"></use>
+        </g>
+        <g class="lower">
+          <use href="#e" clip-path="url(#bottom)"></use>
+        </g>
+      </g>
+
+      <g style="--delay:2.75s;--duration:.95s">
+        <g class="upper">
+          <use href="#r2" clip-path="url(#top)"></use>
+        </g>
+        <g class="lower">
+          <use href="#r2" clip-path="url(#bottom)"></use>
+        </g>
+      </g>
+
+      <g fill="#00F4F4">
+
+        <g style="--delay:2.80s;--duration:.90s">
+          <g class="upper">
+            <use href="#O" clip-path="url(#top)"></use>
+          </g>
+          <g class="lower">
+            <use href="#O" clip-path="url(#bottom)"></use>
+          </g>
+        </g>
+
+        <g style="--delay:2.86s;--duration:.84s">
+          <g class="upper">
+            <use href="#S" clip-path="url(#top)"></use>
+          </g>
+          <g class="lower">
+            <use href="#S" clip-path="url(#bottom)"></use>
+          </g>
+        </g>
+
+      </g>
+    </g>
+  </g>
+
+  <!-- Energy cut -->
+
+  <g class="cutline">
+    <rect x="495" y="537" width="770" height="6" rx="3" fill="url(#cut)" opacity=".55" filter="url(#glow)"></rect>
+    <rect x="495" y="539" width="770" height="2" fill="url(#cut)"></rect>
+  </g>
+
+  <!-- Arrow -->
+
+  <g transform="translate(0 540)">
+    <g class="arrow">
+
+      <!-- Energy trail -->
+
+      <path d="M-420 0 -45 -5 0 0 -45 5Z" fill="url(#trail)" opacity=".7"></path>
+
+      <path d="M-310 0H-28" stroke="url(#trail)" stroke-width="3"></path>
+
+      <!-- Arrow feathers -->
+
+      <path d="M-185 0 -213 -13H-188L-164 0Z" fill="#00DFFF"></path>
+
+      <path d="M-185 0 -213 13H-188L-164 0Z" fill="#008EFF"></path>
+
+      <!-- Arrow shaft -->
+
+      <path d="M-190 0H-20" stroke="#E0FFFF" stroke-width="3.5" stroke-linecap="round"></path>
+
+      <!-- Arrowhead -->
+
+      <g filter="url(#glow)">
+        <path d="M0 0 -47 -17 -32 0Z" fill="#70FFFF"></path>
+        <path d="M0 0 -47 17 -32 0Z" fill="#00A6FF"></path>
+        <path d="M-32 0H0" stroke="#FFFFFF" stroke-width="2"></path>
+      </g>
+
+    </g>
+  </g>
+
+  <!-- Cutting sparks -->
+
+  <g fill="#B9FFFF" filter="url(#glow)">
+
+    <g transform="translate(570 540)">
+      <circle class="spark" r="2.5" style="--t:2.49s;--x:-27px;--y:-42px"></circle>
+      <circle class="spark" r="2" style="--t:2.51s;--x:19px;--y:35px"></circle>
+    </g>
+
+    <g transform="translate(720 540)">
+      <circle class="spark" r="2" style="--t:2.59s;--x:-30px;--y:37px"></circle>
+      <circle class="spark" r="2.5" style="--t:2.61s;--x:16px;--y:-46px"></circle>
+    </g>
+
+    <g transform="translate(880 540)">
+      <circle class="spark" r="2.5" style="--t:2.69s;--x:-32px;--y:-35px"></circle>
+      <circle class="spark" r="2" style="--t:2.71s;--x:22px;--y:40px"></circle>
+    </g>
+
+    <g transform="translate(1050 540)">
+      <circle class="spark" r="3" style="--t:2.80s;--x:-22px;--y:45px"></circle>
+      <circle class="spark" r="2" style="--t:2.82s;--x:27px;--y:-37px"></circle>
+    </g>
+
+    <g transform="translate(1190 540)">
+      <circle class="spark" r="2.5" style="--t:2.88s;--x:34px;--y:-48px"></circle>
+      <circle class="spark" r="2" style="--t:2.90s;--x:-15px;--y:42px"></circle>
+    </g>
+
+  </g>
+
+  <!-- Reassembly impact -->
+
+  <g class="impact">
+    <rect x="210" y="538" width="1020" height="4" fill="url(#cut)" filter="url(#glow)"></rect>
+  </g>
+
+  <!-- Loading -->
+
+  <g class="loading" fill="#00EFFF">
+    <circle class="dot" cx="696" cy="935" r="4"></circle>
+    <circle class="dot" cx="720" cy="935" r="4" style="animation-delay:.2s"></circle>
+    <circle class="dot" cx="744" cy="935" r="4" style="animation-delay:.4s"></circle>
+  </g>
+
+</svg>

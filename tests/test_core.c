@@ -98,6 +98,15 @@ static void test_anim_truncated(void)
 	CHECK(anim_open("tests/does-not-exist.anim", &a) == -1);
 }
 
+static void test_anim_path(void)
+{
+	char p[64];
+	CHECK(anim_path(p, sizeof(p), "/usr/share/archr-splash", 640) == 0);
+	CHECK(strcmp(p, "/usr/share/archr-splash/archeros-640.anim") == 0);
+	/* too small a buffer: no truncated path */
+	CHECK(anim_path(p, 10, "/usr/share/archr-splash", 640) == -1);
+}
+
 static const int ART[] = {480, 640, 720, 1024};
 
 static void test_layout_pick(void)
@@ -170,6 +179,7 @@ int main(void)
 	test_anim_roundtrip();
 	test_anim_dirty_rows();
 	test_anim_truncated();
+	test_anim_path();
 	test_layout_pick();
 	test_layout_portrait();
 	test_text_fit();

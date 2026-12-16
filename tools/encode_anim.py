@@ -13,7 +13,7 @@ the pixels that differ from the frame before it, so the loop restarts
 cleanly from its own first record:
   u32 span_count, then spans: u16 y, u16 x, u16 len, len x u16 RGB565
 
-  encode_anim.py FRAMESDIR OUT.anim [--fps 25]
+  encode_anim.py FRAMESDIR OUT.anim [--fps 25] [--dither]
 FRAMESDIR holds intro-NNNN.png and loop-NNNN.png (render-frames.mjs).
 """
 import argparse
@@ -132,14 +132,41 @@ def decode_anim(path):
     return frames
 
 
-def png_to_rgb565(path):
+# 4x4 ordered dither: the threshold depends only on the pixel position, so
+# a pixel that did not change in the source does not change in RGB565 and
+# the delta records stay as small as without dithering.
+BAYER4 = (0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5)
+
+
+def rgb_to_rgb565(rgb, width, height, dither=False):
+    """RGB888 bytes to RGB565 little-endian. With dither, slow gradients get
+    an ordered dither instead of bands; pixels of the corner colour (the
+    ground the player paints around the art) are truncated as before, so
+    the ground stays one flat colour."""
+    out = bytearray(width * height * 2)
+    ground = rgb[0:3]
+    i = 0
+    for y in range(height):
+        row = (y & 3) * 4
+        for x in range(width):
+            r, g, b = rgb[i * 3], rgb[i * 3 + 1], rgb[i * 3 + 2]
+            if dither and rgb[i * 3:i * 3 + 3] != ground:
+                t = (BAYER4[row + (x & 3)] + 0.5) / 16
+                r5 = min(31, int(r / 8 + t))
+                g6 = min(63, int(g / 4 + t))
+                b5 = min(31, int(b / 8 + t))
+            else:
+                r5, g6, b5 = r >> 3, g >> 2, b >> 3
+            struct.pack_into("<H", out, i * 2, (r5 << 11) | (g6 << 5) | b5)
+            i += 1
+    return bytes(out)
+
+
+def png_to_rgb565(path, dither=False):
     from PIL import Image
 
     img = Image.open(path).convert("RGB")
-    out = bytearray(img.width * img.height * 2)
-    for i, (r, g, b) in enumerate(img.get_flattened_data()):
-        struct.pack_into("<H", out, i * 2, ((r >> 3) << 11) | ((g >> 2) << 5) | (b >> 3))
-    return img.width, img.height, bytes(out)
+    return img.width, img.height, rgb_to_rgb565(img.tobytes(), img.width, img.height, dither)
 
 
 def main():
@@ -147,13 +174,14 @@ def main():
     ap.add_argument("framesdir")
     ap.add_argument("out")
     ap.add_argument("--fps", type=int, default=25)
+    ap.add_argument("--dither", action="store_true", help="ordered dither for gradients")
     a = ap.parse_args()
     intro = sorted(glob.glob(os.path.join(a.framesdir, "intro-*.png")))
     loop = sorted(glob.glob(os.path.join(a.framesdir, "loop-*.png")))
     frames = []
     w = h = 0
     for p in intro + loop:
-        w, h, px = png_to_rgb565(p)
+        w, h, px = png_to_rgb565(p, a.dither)
         frames.append(px)
     encode_frames(frames, w, h, len(intro), len(loop), a.fps, a.out)
     print(f"{a.out}: {w}x{h}, {len(intro)}+{len(loop)} frames, {os.path.getsize(a.out)} bytes")

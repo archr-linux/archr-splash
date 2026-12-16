@@ -2,6 +2,7 @@
 // Copyright (C) 2026-present ArchR (https://github.com/archr-linux/Arch-R)
 #include "anim.h"
 
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <zstd.h>
@@ -61,6 +62,12 @@ static int need(struct anim *a, size_t n)
 		a->out_len = ob.pos;
 	}
 	return 0;
+}
+
+int anim_path(char *buf, size_t n, const char *dir, int width)
+{
+	int r = snprintf(buf, n, "%s/archeros-%d.anim", dir, width);
+	return r < 0 || (size_t)r >= n ? -1 : 0;
 }
 
 int anim_open(const char *path, struct anim *a)
