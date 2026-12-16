@@ -5,7 +5,13 @@
 // Renders the splash SVG animation (assets/new_boot.svg, "Arrow Strike")
 // into PNG frames for encode_anim.py.
 //
-//   render-frames.mjs SVG WIDTH OUTDIR
+//   render-frames.mjs SVG WIDTH OUTDIR [4:3]
+//
+// With 4:3 the frames are WIDTH x WIDTH*3/4 and show the whole 1440x1080
+// art (view box 0 0 1440 1080): on 4:3 panels the logo comes out about 11 %
+// bigger than in the 16:9 frames. The background is inset the same way, so
+// its gradient has faded into the ground before the edges and before the
+// boot-step band (bottom 12 %).
 //
 // The art is drawn 1440x1080 (4:3); the player's art box is 16:9
 // (layout.c), so the frames show the view box -80 90 1600 900: the whole
@@ -36,8 +42,14 @@ const { chromium } = require('playwright-core');
 const FPS = 25;
 const INTRO_MS = 4800;
 const LOOP_MS = 3000;
-const VIEW = { x: -80, y: 90, w: 1600, h: 900 };
-const BG = { x: -40, y: 145, w: 1520, h: 790 };
+const WIDE = {
+  view: { x: -80, y: 90, w: 1600, h: 900 },
+  bg: { x: -40, y: 145, w: 1520, h: 790 },
+};
+const FOUR_THREE = {
+  view: { x: 0, y: 0, w: 1440, h: 1080 },
+  bg: { x: 40, y: 130, w: 1360, h: 820 },
+};
 const GROUND = '#010519'; // the gradient's last stop
 
 function chromiumPath() {
@@ -54,13 +66,15 @@ function swap(text, from, to) {
   return text.replace(from, to);
 }
 
-const [svgPath, widthArg, outDir] = process.argv.slice(2);
+const [svgPath, widthArg, outDir, aspect] = process.argv.slice(2);
 if (!svgPath || !widthArg || !outDir) {
-  console.error('usage: render-frames.mjs SVG WIDTH OUTDIR');
+  console.error('usage: render-frames.mjs SVG WIDTH OUTDIR [4:3]');
   process.exit(2);
 }
 const width = Number(widthArg);
-const height = Math.floor((width * 9) / 16 / 2) * 2;
+const is43 = aspect === '4:3';
+const { view: VIEW, bg: BG } = is43 ? FOUR_THREE : WIDE;
+const height = is43 ? (width * 3) / 4 : Math.floor((width * 9) / 16 / 2) * 2;
 mkdirSync(outDir, { recursive: true });
 
 const box = `${VIEW.x} ${VIEW.y} ${VIEW.w} ${VIEW.h}`;
@@ -69,6 +83,14 @@ svg = swap(svg, 'viewBox="0 0 1440 1080" width="1440" height="1080"',
   `viewBox="${box}" width="${width}" height="${height}" preserveAspectRatio="xMidYMid slice"`);
 svg = swap(svg, '<rect width="1440" height="1080" fill="url(#bg)">',
   `<rect x="${BG.x}" y="${BG.y}" width="${BG.w}" height="${BG.h}" fill="url(#bg)">`);
+// The loading dots are r=4 in the 1440-wide art: about 1.6 px at 640 wide.
+// Draw them 2.5x bigger and further apart, still above the bottom 6 %.
+const DOTS = [
+  ['cx="696" cy="935" r="4"', 'cx="684" cy="920" r="10"'],
+  ['cx="720" cy="935" r="4"', 'cx="720" cy="920" r="10"'],
+  ['cx="744" cy="935" r="4"', 'cx="756" cy="920" r="10"'],
+];
+for (const [from, to] of DOTS) svg = swap(svg, from, to);
 const html = `<!doctype html><html><body style="margin:0;background:${GROUND};overflow:hidden">${svg}</body></html>`;
 
 const browser = await chromium.launch({ executablePath: chromiumPath() });

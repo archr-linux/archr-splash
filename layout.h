@@ -11,7 +11,13 @@ struct layout {
 	int art_w, art_h, x0, y0;
 };
 
-struct layout layout_pick(int fb_w, int fb_h, int rotation, const int *art_widths,
-			  int n);
+/* One art size on disk. zoom is how big the logo comes out (art width per
+ * view-box width, x1000): of the sizes that fit, the biggest zoom wins. */
+struct art_size {
+	int w, h, zoom;
+};
+
+struct layout layout_pick(int fb_w, int fb_h, int rotation,
+			  const struct art_size *arts, int n);
 
 #endif

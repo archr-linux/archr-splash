@@ -5,7 +5,8 @@
 //
 //   archr-splash start [--data DIR] [--foreground]
 //       play the animation on /dev/fb0 until "quit" (default DIR
-//       /usr/share/archr-splash, files archeros-<width>.anim)
+//       /usr/share/archr-splash, files archeros-<width>.anim for the 16:9
+//       art and archeros-<width>x<height>.anim for the 4:3 art)
 //   archr-splash msg TEXT    show TEXT as the current boot step
 //   archr-splash quit        stop (sway does this before it takes the screen)
 //
@@ -38,7 +39,14 @@
 #define BAR_RUN 0xff1e88ffu
 #define BAR_PERIOD_MS 1600
 
-static const int ART_WIDTHS[] = {480, 640, 720, 1024};
+/* The art on disk: 16:9 first (view box 1600 wide), then 4:3 (1440 wide).
+ * zoom = width * 1000 / view-box width: how big the logo comes out. */
+static const struct art_size ARTS[] = {
+	{480, 270, 300}, {640, 360, 400}, {720, 404, 450}, {1024, 576, 640},
+	{480, 360, 333}, {640, 480, 444}, {720, 540, 500}, {1024, 768, 711},
+};
+#define ARTS_169 4
+#define ARTS_ALL 8
 static volatile sig_atomic_t stop;
 
 static void on_signal(int sig)
@@ -137,7 +145,8 @@ static int run(const char *dir, int ipc_fd)
 	struct screen s = {0};
 	if (open_screen(&s) != 0)
 		return 0; /* no framebuffer we can draw on: boot goes on as text */
-	s.l = layout_pick(s.fb_w, s.fb_h, get_display_rotation(), ART_WIDTHS, 4);
+	int rotation = get_display_rotation();
+	s.l = layout_pick(s.fb_w, s.fb_h, rotation, ARTS, ARTS_ALL);
 	int lw = s.l.logical_w, lh = s.l.logical_h;
 	s.canvas = malloc((size_t)lw * lh * 4);
 	if (!s.canvas)
@@ -148,13 +157,19 @@ static int run(const char *dir, int ipc_fd)
 	struct anim a;
 	uint16_t *frame = NULL;
 	int have_anim = 0;
-	if (s.l.art_w) {
+	for (int tries = 0; tries < 2 && s.l.art_w && !have_anim; tries++) {
 		char path[512];
-		if (anim_path(path, sizeof(path), dir, s.l.art_w) == 0 &&
-		    anim_open(path, &a) == 0 && a.width == s.l.art_w && a.height == s.l.art_h) {
-			frame = calloc((size_t)a.width * a.height, 2);
-			have_anim = frame != NULL;
+		if (anim_path(path, sizeof(path), dir, s.l.art_w, s.l.art_h) == 0 &&
+		    anim_open(path, &a) == 0) {
+			if (a.width == s.l.art_w && a.height == s.l.art_h) {
+				frame = calloc((size_t)a.width * a.height, 2);
+				have_anim = frame != NULL;
+			}
+			if (!have_anim)
+				anim_close(&a);
 		}
+		if (!have_anim) /* no 4:3 art on disk: the 16:9 one */
+			s.l = layout_pick(s.fb_w, s.fb_h, rotation, ARTS, ARTS_169);
 	}
 	int fps = have_anim ? a.fps : 25;
 	if (have_anim)
@@ -200,14 +215,17 @@ static int run(const char *dir, int ipc_fd)
 					blit_rows(&s, s.l.y0 + a.height, lh);
 				}
 				/* only the rows this frame changed */
-				for (int y = a.dirty_y0; y < a.dirty_y1; y++) {
+				/* never over the boot-step band: the text lives there */
+				int y1 = a.dirty_y1 < band_y - s.l.y0 ? a.dirty_y1 : band_y - s.l.y0;
+				int y0 = a.dirty_y0 < y1 ? a.dirty_y0 : y1;
+				for (int y = y0; y < y1; y++) {
 					uint32_t *dst = s.canvas + (size_t)(s.l.y0 + y) * lw + s.l.x0;
 					const uint16_t *src = frame + (size_t)y * a.width;
 					for (int x = 0; x < a.width; x++)
 						dst[x] = lut565[src[x]];
 				}
-				if (a.dirty_y1 > a.dirty_y0)
-					blit_rows(&s, s.l.y0 + a.dirty_y0, s.l.y0 + a.dirty_y1);
+				if (y1 > y0)
+					blit_rows(&s, s.l.y0 + y0, s.l.y0 + y1);
 			} else {
 				have_anim = 0; /* cut short: keep the last good frame */
 			}

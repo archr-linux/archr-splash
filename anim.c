@@ -64,9 +64,12 @@ static int need(struct anim *a, size_t n)
 	return 0;
 }
 
-int anim_path(char *buf, size_t n, const char *dir, int width)
+int anim_path(char *buf, size_t n, const char *dir, int width, int height)
 {
-	int r = snprintf(buf, n, "%s/archeros-%d.anim", dir, width);
+	/* 16:9 art keeps the plain name; other shapes carry the height */
+	int r = height == ((width * 9 / 16) & ~1)
+			? snprintf(buf, n, "%s/archeros-%d.anim", dir, width)
+			: snprintf(buf, n, "%s/archeros-%dx%d.anim", dir, width, height);
 	return r < 0 || (size_t)r >= n ? -1 : 0;
 }
 

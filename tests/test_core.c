@@ -101,40 +101,68 @@ static void test_anim_truncated(void)
 static void test_anim_path(void)
 {
 	char p[64];
-	CHECK(anim_path(p, sizeof(p), "/usr/share/archr-splash", 640) == 0);
+	CHECK(anim_path(p, sizeof(p), "/usr/share/archr-splash", 640, 360) == 0);
 	CHECK(strcmp(p, "/usr/share/archr-splash/archeros-640.anim") == 0);
+	/* 4:3 art: the height is in the name */
+	CHECK(anim_path(p, sizeof(p), "/usr/share/archr-splash", 640, 480) == 0);
+	CHECK(strcmp(p, "/usr/share/archr-splash/archeros-640x480.anim") == 0);
 	/* too small a buffer: no truncated path */
-	CHECK(anim_path(p, 10, "/usr/share/archr-splash", 640) == -1);
+	CHECK(anim_path(p, 10, "/usr/share/archr-splash", 640, 360) == -1);
 }
 
-static const int ART[] = {480, 640, 720, 1024};
+/* zoom = width * 1000 / view-box width (16:9: 1600, 4:3: 1440) */
+static const struct art_size ART169[] = {
+	{480, 270, 300}, {640, 360, 400}, {720, 404, 450}, {1024, 576, 640},
+};
+static const struct art_size ART[] = {
+	{480, 270, 300}, {640, 360, 400}, {720, 404, 450}, {1024, 576, 640},
+	{480, 360, 333}, {640, 480, 444}, {720, 540, 500}, {1024, 768, 711},
+};
 
 static void test_layout_pick(void)
 {
-	struct layout l = layout_pick(640, 480, 0, ART, 4);
+	struct layout l = layout_pick(640, 480, 0, ART169, 4);
 	CHECK(l.art_w == 640 && l.art_h == 360);
 	CHECK(l.x0 == 0 && l.y0 == 60);
 	CHECK(l.logical_w == 640 && l.logical_h == 480);
 
-	l = layout_pick(854, 480, 0, ART, 4);
+	l = layout_pick(854, 480, 0, ART169, 4);
 	CHECK(l.art_w == 720 && l.art_h == 404 && l.x0 == 67 && l.y0 == 38);
 
-	l = layout_pick(720, 720, 0, ART, 4);
+	l = layout_pick(720, 720, 0, ART169, 4);
 	CHECK(l.art_w == 720 && l.y0 == (720 - 404) / 2);
 
-	l = layout_pick(480, 320, 0, ART, 4);
+	l = layout_pick(480, 320, 0, ART169, 4);
 	CHECK(l.art_w == 480 && l.art_h == 270 && l.y0 == 25);
 
-	l = layout_pick(1024, 768, 0, ART, 4);
+	l = layout_pick(1024, 768, 0, ART169, 4);
 	CHECK(l.art_w == 1024 && l.art_h == 576 && l.y0 == 96);
 
-	l = layout_pick(320, 240, 0, ART, 4);
+	l = layout_pick(320, 240, 0, ART169, 4);
 	CHECK(l.art_w == 0); /* smaller than every art: ground only */
+}
+
+static void test_layout_pick_4x3(void)
+{
+	/* 4:3 panels get the 4:3 art: the logo is bigger */
+	struct layout l = layout_pick(640, 480, 0, ART, 8);
+	CHECK(l.art_w == 640 && l.art_h == 480 && l.x0 == 0 && l.y0 == 0);
+	l = layout_pick(1024, 768, 0, ART, 8);
+	CHECK(l.art_w == 1024 && l.art_h == 768 && l.y0 == 0);
+	l = layout_pick(720, 720, 0, ART, 8);
+	CHECK(l.art_w == 720 && l.art_h == 540 && l.y0 == 90);
+	/* wide panels keep the 16:9 art when its logo is bigger */
+	l = layout_pick(854, 480, 0, ART, 8);
+	CHECK(l.art_w == 720 && l.art_h == 404);
+	l = layout_pick(480, 320, 0, ART, 8);
+	CHECK(l.art_w == 480 && l.art_h == 270);
+	l = layout_pick(720, 1280, 90, ART, 8);
+	CHECK(l.art_w == 1024 && l.art_h == 576);
 }
 
 static void test_layout_portrait(void)
 {
-	struct layout l = layout_pick(720, 1280, 90, ART, 4);
+	struct layout l = layout_pick(720, 1280, 90, ART169, 4);
 	CHECK(l.logical_w == 1280 && l.logical_h == 720);
 	CHECK(l.art_w == 1024 && l.art_h == 576);
 	CHECK(l.x0 == 128 && l.y0 == 72);
@@ -181,6 +209,7 @@ int main(void)
 	test_anim_truncated();
 	test_anim_path();
 	test_layout_pick();
+	test_layout_pick_4x3();
 	test_layout_portrait();
 	test_text_fit();
 	test_text_draw();
