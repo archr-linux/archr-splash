@@ -3,3 +3,6 @@ tests/test_core
 tests/test_ipc
 *.o
 archr-splash
+archr-charge
+tests/test_charge
+tests/charge_render
