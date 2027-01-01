@@ -7,9 +7,12 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
+#include <unistd.h>
 
 #include "anim.h"
 #include "layout.h"
+#include "pick.h"
 #include "text.h"
 
 static int failures;
@@ -235,9 +238,101 @@ static void test_text_draw(void)
 			CHECK(fb[y * 16 + x] == 0);
 }
 
+/* DIR/NAME with the first n bytes of tests/tiny.anim (all when n is 0);
+ * patch >= 0 overwrites that byte with v. */
+static void put_anim(const char *dir, const char *name, long n, long patch, uint8_t v)
+{
+	long len;
+	char path[256];
+	uint8_t *data = read_all("tests/tiny.anim", &len);
+	mkdir(dir, 0755);
+	snprintf(path, sizeof(path), "%s/%s", dir, name);
+	if (patch >= 0)
+		data[patch] = v;
+	FILE *f = fopen(path, "wb");
+	fwrite(data, 1, n ? n : len, f);
+	fclose(f);
+	free(data);
+}
+
+static const struct art_size TINY[] = {{8, 4, 100}, {8, 6, 200}};
+
+static void test_pick_anim(void)
+{
+	struct anim a;
+	struct layout l;
+	uint16_t frame[32];
+	const char *dirs[] = {"tests/u", "tests/s"};
+	long n;
+	uint8_t *want = read_all("tests/tiny-frames.bin", &n);
+
+	/* only the system's: it plays, from its first frame */
+	remove("tests/u/archeros-8.anim");
+	put_anim("tests/s", "archeros-8.anim", 0, -1, 0);
+	CHECK(pick_anim(&a, &l, dirs, 2, 8, 8, 0, TINY, 2) == 0);
+	CHECK(l.art_w == 8 && l.art_h == 4 && l.y0 == 2 && a.fps == 25);
+	CHECK(anim_next(&a, frame) == 0 && memcmp(frame, want, sizeof(frame)) == 0);
+	anim_close(&a);
+
+	/* the person's wins (told apart by its fps, byte 5) */
+	put_anim("tests/u", "archeros-8.anim", 0, 5, 30);
+	CHECK(pick_anim(&a, &l, dirs, 2, 8, 8, 0, TINY, 2) == 0 && a.fps == 30);
+	anim_close(&a);
+
+	/* cut in the header, cut in the first frame, empty, another format,
+	 * a size that is not the name's: the system's plays */
+	long cuts[] = {20, 30};
+	for (int i = 0; i < 2; i++) {
+		put_anim("tests/u", "archeros-8.anim", cuts[i], 5, 30);
+		CHECK(pick_anim(&a, &l, dirs, 2, 8, 8, 0, TINY, 2) == 0 && a.fps == 25);
+		anim_close(&a);
+	}
+	fclose(fopen("tests/u/archeros-8.anim", "wb"));
+	CHECK(pick_anim(&a, &l, dirs, 2, 8, 8, 0, TINY, 2) == 0 && a.fps == 25);
+	anim_close(&a);
+	put_anim("tests/u", "archeros-8.anim", 0, 0, 'X');
+	CHECK(pick_anim(&a, &l, dirs, 2, 8, 8, 0, TINY, 2) == 0 && a.fps == 25);
+	anim_close(&a);
+	put_anim("tests/u", "archeros-8.anim", 0, 6, 16);
+	CHECK(pick_anim(&a, &l, dirs, 2, 8, 8, 0, TINY, 2) == 0 && a.fps == 25);
+	anim_close(&a);
+
+	/* nothing plays: -1, and the screen's size for the text */
+	remove("tests/s/archeros-8.anim");
+	CHECK(pick_anim(&a, &l, dirs, 2, 8, 8, 0, TINY, 2) == -1);
+	CHECK(l.art_w == 0 && l.logical_w == 8 && l.logical_h == 8);
+	remove("tests/u/archeros-8.anim");
+	rmdir("tests/u");
+	rmdir("tests/s");
+	free(want);
+}
+
+static void test_anim_check(void)
+{
+	struct anim_info i;
+	CHECK(anim_check("tests/tiny.anim", &i, TINY, 2) == 0);
+	CHECK(i.width == 8 && i.height == 4 && i.fps == 25);
+	CHECK(i.intro_frames == 2 && i.loop_frames == 2);
+	/* the first frame of each stream holds every pixel (32) */
+	CHECK(i.intro_pixels > 32 && i.loop_pixels > 32);
+	long n;
+	free(read_all("tests/tiny.anim", &n));
+	CHECK(i.bytes == n);
+	/* not a size the player uses */
+	CHECK(anim_check("tests/tiny.anim", &i, TINY + 1, 1) == -1);
+	/* the end missing: the boot would stop half way */
+	put_anim("tests/u", "cut.anim", n - 6, -1, 0);
+	CHECK(anim_check("tests/u/cut.anim", &i, TINY, 2) == -1);
+	remove("tests/u/cut.anim");
+	rmdir("tests/u");
+	CHECK(anim_check("tests/none.anim", &i, TINY, 2) == -1);
+}
+
 int main(void)
 {
 	test_anim_roundtrip();
+	test_pick_anim();
+	test_anim_check();
 	test_anim_dirty_rows();
 	test_anim_frames_due();
 	test_anim_advance_skips();

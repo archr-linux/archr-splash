@@ -99,6 +99,9 @@ int anim_open(const char *path, struct anim *a)
 	a->out = malloc(a->out_cap);
 	if (!a->dctx || !a->out)
 		goto bad;
+	/* What encode_anim.py writes needs 8 MB at most; a file that asks for more
+	 * is not one of ours and must not eat the memory of the boot. */
+	ZSTD_DCtx_setParameter(a->dctx, ZSTD_d_windowLogMax, 23);
 	if (stream_load(a, a->intro_frames == 0) != 0)
 		goto bad;
 	return 0;
@@ -118,6 +121,7 @@ int anim_next(struct anim *a, uint16_t *frame)
 	a->out_pos += 4;
 	a->dirty_y0 = a->height;
 	a->dirty_y1 = 0;
+	a->pixels = 0;
 	for (uint32_t i = 0; i < spans; i++) {
 		if (need(a, 6) != 0)
 			return -1;
@@ -134,6 +138,7 @@ int anim_next(struct anim *a, uint16_t *frame)
 			return -1;
 		memcpy(frame + (size_t)y * a->width + x, a->out + a->out_pos, (size_t)n * 2);
 		a->out_pos += (size_t)n * 2;
+		a->pixels += n;
 	}
 	a->frame_in_stream++;
 	return 0;

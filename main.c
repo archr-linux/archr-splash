@@ -3,10 +3,14 @@
 //
 // archr-splash: the ArcherOS boot screen (Arrow Strike).
 //
-//   archr-splash start [--data DIR] [--foreground]
+//   archr-splash start [--data DIR]... [--foreground]
 //       play the animation on /dev/fb0 until "quit" (default DIR
 //       /usr/share/archr-splash, files archeros-<width>.anim for the 16:9
-//       art and archeros-<width>x<height>.anim for the 4:3 art)
+//       art and archeros-<width>x<height>.anim for the 4:3 art). Of several
+//       DIRs, the first with an art that plays: the person's boot screen,
+//       then the system's
+//   archr-splash check FILE  decode a whole .anim and print what it holds,
+//                            one KEY=VALUE per line; 1 when it is no good
 //   archr-splash msg TEXT    show TEXT as the current boot step
 //   archr-splash quit        stop (sway does this before it takes the screen)
 //
@@ -31,6 +35,7 @@
 #include <sys/resource.h>
 #include "ipc.h"
 #include "layout.h"
+#include "pick.h"
 #include "text.h"
 
 /* the art's corner (#010519) as RGB565 shows it, before the first frame */
@@ -43,8 +48,8 @@ static const struct art_size ARTS[] = {
 	{480, 270, 300}, {640, 360, 400}, {720, 404, 450}, {1024, 576, 640},
 	{480, 360, 333}, {640, 480, 444}, {720, 540, 500}, {1024, 768, 711},
 };
-#define ARTS_169 4
 #define ARTS_ALL 8
+#define DIRS_MAX 4
 static volatile sig_atomic_t stop;
 
 static void on_signal(int sig)
@@ -131,13 +136,15 @@ static int open_screen(struct screen *s)
 	return s->fb == MAP_FAILED ? -1 : 0;
 }
 
-static int run(const char *dir, int ipc_fd)
+static int run(const char *const *dirs, int ndirs, int ipc_fd)
 {
 	struct screen s = {0};
 	if (open_screen(&s) != 0)
 		return 0; /* no framebuffer we can draw on: boot goes on as text */
 	int rotation = get_display_rotation();
-	s.l = layout_pick(s.fb_w, s.fb_h, rotation, ARTS, ARTS_ALL);
+	struct anim a;
+	int have_anim = pick_anim(&a, &s.l, dirs, ndirs, s.fb_w, s.fb_h, rotation, ARTS,
+				  ARTS_ALL) == 0;
 	int lw = s.l.logical_w, lh = s.l.logical_h;
 	s.canvas = malloc((size_t)lw * lh * 4);
 	if (!s.canvas)
@@ -145,22 +152,10 @@ static int run(const char *dir, int ipc_fd)
 	uint32_t ground = GROUND;
 	fill(&s, 0, 0, lw, lh, ground);
 
-	struct anim a;
-	uint16_t *frame = NULL;
-	int have_anim = 0;
-	for (int tries = 0; tries < 2 && s.l.art_w && !have_anim; tries++) {
-		char path[512];
-		if (anim_path(path, sizeof(path), dir, s.l.art_w, s.l.art_h) == 0 &&
-		    anim_open(path, &a) == 0) {
-			if (a.width == s.l.art_w && a.height == s.l.art_h) {
-				frame = calloc((size_t)a.width * a.height, 2);
-				have_anim = frame != NULL;
-			}
-			if (!have_anim)
-				anim_close(&a);
-		}
-		if (!have_anim) /* no 4:3 art on disk: the 16:9 one */
-			s.l = layout_pick(s.fb_w, s.fb_h, rotation, ARTS, ARTS_169);
+	uint16_t *frame = have_anim ? calloc((size_t)a.width * a.height, 2) : NULL;
+	if (have_anim && !frame) {
+		anim_close(&a);
+		have_anim = 0;
 	}
 	int fps = have_anim ? a.fps : 25;
 	if (have_anim)
@@ -265,11 +260,11 @@ static int run(const char *dir, int ipc_fd)
 
 static int start(int argc, char **argv)
 {
-	const char *dir = "/usr/share/archr-splash";
-	int foreground = 0;
+	const char *dirs[DIRS_MAX] = {"/usr/share/archr-splash"};
+	int ndirs = 0, foreground = 0;
 	for (int i = 2; i < argc; i++) {
-		if (!strcmp(argv[i], "--data") && i + 1 < argc)
-			dir = argv[++i];
+		if (!strcmp(argv[i], "--data") && i + 1 < argc && ndirs < DIRS_MAX)
+			dirs[ndirs++] = argv[++i];
 		else if (!strcmp(argv[i], "--foreground"))
 			foreground = 1;
 	}
@@ -304,7 +299,21 @@ static int start(int argc, char **argv)
 	signal(SIGTERM, on_signal);
 	signal(SIGINT, on_signal);
 	signal(SIGHUP, SIG_IGN);
-	return run(dir, fd);
+	return run(dirs, ndirs ? ndirs : 1, fd);
+}
+
+static int check(const char *path)
+{
+	struct anim_info i;
+	if (anim_check(path, &i, ARTS, ARTS_ALL) != 0) {
+		fprintf(stderr, "archr-splash: %s: not a boot screen this player can show\n", path);
+		return 1;
+	}
+	printf("width=%d\nheight=%d\nfps=%d\nintro_frames=%d\nloop_frames=%d\nbytes=%ld\n"
+	       "intro_pixels=%lld\nloop_pixels=%lld\n",
+	       i.width, i.height, i.fps, i.intro_frames, i.loop_frames, i.bytes, i.intro_pixels,
+	       i.loop_pixels);
+	return 0;
 }
 
 int main(int argc, char **argv)
@@ -316,8 +325,10 @@ int main(int argc, char **argv)
 		snprintf(m, sizeof(m), "M %s", argv[2]);
 		return ipc_send(IPC_NAME, m) == 0 ? 0 : 1;
 	}
+	if (argc == 3 && !strcmp(argv[1], "check"))
+		return check(argv[2]);
 	if (argc >= 2 && !strcmp(argv[1], "quit"))
 		return ipc_send(IPC_NAME, "Q") == 0 ? 0 : 1;
-	fprintf(stderr, "usage: archr-splash start [--data DIR] [--foreground] | msg TEXT | quit\n");
+	fprintf(stderr, "usage: archr-splash start [--data DIR]... [--foreground] | check FILE | msg TEXT | quit\n");
 	return 2;
 }

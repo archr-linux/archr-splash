@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-2.0
 # Copyright (C) 2026-present ArchR (https://github.com/archr-linux/Arch-R)
 
-CORE=anim.c layout.c text.c font8x16.c
+CORE=anim.c pick.c layout.c text.c font8x16.c
 SRCS=main.c ipc.c dt_rotation.c $(CORE)
 OBJS=$(SRCS:.c=.o)
 TARGET=archr-splash
