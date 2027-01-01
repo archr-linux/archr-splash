@@ -33,6 +33,8 @@ struct anim {
 int anim_path(char *buf, size_t n, const char *dir, int width, int height);
 /* 0 on success; -1 when the file is missing or its header is bad. */
 int anim_open(const char *path, struct anim *a);
+/* Back to the first frame, in the file already open. 0, or -1. */
+int anim_rewind(struct anim *a);
 /* Apply the next record to frame (width x height RGB565). 0 on success,
  * -1 when the data is cut short or corrupt: keep showing the last frame. */
 int anim_next(struct anim *a, uint16_t *frame);
