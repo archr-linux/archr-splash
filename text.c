@@ -44,3 +44,10 @@ void text_draw(uint32_t *fb, int stride, int x, int y, const char *s, uint32_t a
 			}
 	}
 }
+
+uint32_t text_ink(uint32_t ground)
+{
+	uint32_t luma = ((ground >> 16 & 255) * 299 + (ground >> 8 & 255) * 587 +
+			 (ground & 255) * 114) / 1000;
+	return luma < 40 ? 0xff6f8aa8u : luma < 140 ? 0xfff2f6fcu : 0xff0b1220u;
+}

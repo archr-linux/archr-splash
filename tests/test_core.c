@@ -343,6 +343,22 @@ static void test_anim_check(void)
 	CHECK(anim_check("tests/none.anim", &i, TINY, 2) == -1);
 }
 
+static int luma(uint32_t c)
+{
+	return ((c >> 16 & 255) * 299 + (c >> 8 & 255) * 587 + (c & 255) * 114) / 1000;
+}
+
+static void test_text_ink(void)
+{
+	/* the system's own ground keeps the ink it was drawn with */
+	CHECK(text_ink(0xff000418u) == 0xff6f8aa8u);
+	/* whatever the art's colour, the boot step can be read on it */
+	for (uint32_t c = 0; c < 0x1000000; c += 0x0b0d11) {
+		int d = luma(c) - luma(text_ink(0xff000000u | c));
+		CHECK(d > 90 || d < -90);
+	}
+}
+
 int main(void)
 {
 	test_anim_roundtrip();
@@ -358,6 +374,7 @@ int main(void)
 	test_layout_portrait();
 	test_text_fit();
 	test_text_draw();
+	test_text_ink();
 	if (failures) {
 		fprintf(stderr, "%d check(s) failed\n", failures);
 		return 1;

@@ -40,7 +40,6 @@
 
 /* the art's corner (#010519) as RGB565 shows it, before the first frame */
 #define GROUND 0xff000418u
-#define TEXT_RGB 0xff6f8aa8u
 
 /* The art on disk: 16:9 first (view box 1600 wide), then 4:3 (1440 wide).
  * zoom = width * 1000 / view-box width: how big the logo comes out. */
@@ -232,7 +231,8 @@ static int run(const char *const *dirs, int ndirs, int ipc_fd)
 			char line[IPC_MAX];
 			int tw = text_fit(status, lw - 16, scale, line, sizeof(line));
 			if (tw)
-				text_draw(s.canvas, lw, (lw - tw) / 2, text_y, line, TEXT_RGB, scale);
+				text_draw(s.canvas, lw, (lw - tw) / 2, text_y, line, text_ink(ground),
+					  scale);
 		}
 		if (status_dirty)
 			blit_rows(&s, band_y, lh);
