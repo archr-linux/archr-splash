@@ -288,6 +288,12 @@ static void test_pick_anim(void)
 	CHECK(pick_anim(&a, &l, dirs, 2, 8, 8, 0, TINY, 2) == 0 && a.fps == 30);
 	anim_close(&a);
 
+	/* the end missing, intro whole: it would stop at the loop */
+	long size;
+	free(read_all("tests/tiny.anim", &size));
+	put_anim("tests/u", "archeros-8.anim", size - 1, 5, 30);
+	CHECK(pick_anim(&a, &l, dirs, 2, 8, 8, 0, TINY, 2) == 0 && a.fps == 25);
+	anim_close(&a);
 	/* cut in the header, cut in the first frame, empty, another format,
 	 * a size that is not the name's: the system's plays */
 	long cuts[] = {20, 30};

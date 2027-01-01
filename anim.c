@@ -94,6 +94,9 @@ int anim_open(const char *path, struct anim *a)
 	a->loop_off = HEADER_SIZE + (long)a->intro_zsize;
 	if (!a->width || !a->height || !a->fps || !a->loop_frames)
 		goto bad;
+	/* All of it on disk: a file cut short would stop half way. */
+	if (fseek(a->f, 0, SEEK_END) != 0 || ftell(a->f) < a->loop_off + (long)a->loop_zsize)
+		goto bad;
 	a->dctx = ZSTD_createDCtx();
 	a->out_cap = 1 << 16;
 	a->out = malloc(a->out_cap);
