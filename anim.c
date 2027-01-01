@@ -102,12 +102,17 @@ int anim_open(const char *path, struct anim *a)
 	/* What encode_anim.py writes needs 8 MB at most; a file that asks for more
 	 * is not one of ours and must not eat the memory of the boot. */
 	ZSTD_DCtx_setParameter(a->dctx, ZSTD_d_windowLogMax, 23);
-	if (stream_load(a, a->intro_frames == 0) != 0)
+	if (anim_rewind(a) != 0)
 		goto bad;
 	return 0;
 bad:
 	anim_close(a);
 	return -1;
+}
+
+int anim_rewind(struct anim *a)
+{
+	return stream_load(a, a->intro_frames == 0);
 }
 
 int anim_next(struct anim *a, uint16_t *frame)

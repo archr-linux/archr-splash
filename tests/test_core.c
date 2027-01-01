@@ -274,6 +274,15 @@ static void test_pick_anim(void)
 	CHECK(anim_next(&a, frame) == 0 && memcmp(frame, want, sizeof(frame)) == 0);
 	anim_close(&a);
 
+	/* replaced on disk once picked: what was checked is what plays */
+	CHECK(pick_anim(&a, &l, dirs, 2, 8, 8, 0, TINY, 2) == 0);
+	remove("tests/s/archeros-8.anim");
+	put_anim("tests/s", "archeros-8.anim", 0, 6, 200);
+	CHECK(a.width == 8 && anim_next(&a, frame) == 0);
+	CHECK(memcmp(frame, want, sizeof(frame)) == 0);
+	anim_close(&a);
+	put_anim("tests/s", "archeros-8.anim", 0, -1, 0);
+
 	/* the person's wins (told apart by its fps, byte 5) */
 	put_anim("tests/u", "archeros-8.anim", 0, 5, 30);
 	CHECK(pick_anim(&a, &l, dirs, 2, 8, 8, 0, TINY, 2) == 0 && a.fps == 30);

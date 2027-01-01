@@ -14,10 +14,11 @@ static int open_playable(const char *path, int w, int h, struct anim *a)
 	uint16_t *frame = NULL;
 	int ok = a->width == w && a->height == h &&
 		 (frame = calloc((size_t)w * h, sizeof(*frame))) != NULL &&
-		 anim_next(a, frame) == 0;
+		 anim_next(a, frame) == 0 && anim_rewind(a) == 0;
 	free(frame);
-	anim_close(a);
-	return ok ? anim_open(path, a) : -1;
+	if (!ok)
+		anim_close(a);
+	return ok ? 0 : -1;
 }
 
 int pick_anim(struct anim *a, struct layout *l, const char *const *dirs, int ndirs,
