@@ -148,7 +148,11 @@ static int run(const char *const *dirs, int ndirs, int ipc_fd)
 	s.canvas = malloc((size_t)lw * lh * 4);
 	if (!s.canvas)
 		return 0;
-	uint32_t ground = GROUND;
+	/* Over the art, its top left colour; under it, the strip of the boot
+	 * step too, the one it has at the left edge down there. At its sides
+	 * each row goes on with the colour it ends in. */
+	uint32_t ground = GROUND, under = GROUND;
+	int settled = 0;
 	fill(&s, 0, 0, lw, lh, ground);
 
 	uint16_t *frame = have_anim ? calloc((size_t)a.width * a.height, 2) : NULL;
@@ -168,6 +172,8 @@ static int run(const char *const *dirs, int ndirs, int ipc_fd)
 	int text_h = TEXT_CELL_H * scale;
 	int text_y = bar_y - 6 * scale - text_h;
 	int band_y = text_y, band_h = lh - text_y;
+	int edge = layout_edge_row(&s.l, band_y);
+	int art_end = s.l.y0 + s.l.art_h < band_y ? s.l.y0 + s.l.art_h : band_y;
 	char status[IPC_MAX] = "";
 	int status_dirty = 1;
 
@@ -201,23 +207,36 @@ static int run(const char *const *dirs, int ndirs, int ipc_fd)
 			shown += late > 1 ? late : 1;
 			if (anim_advance(&a, frame, late) == 0) {
 				/* The art went through RGB565: paint the rest of the screen
-				 * with its own corner colour, so there is no seam. */
-				if (lut565[frame[0]] != ground) {
-					ground = lut565[frame[0]];
-					fill(&s, 0, 0, lw, lh, ground);
+				 * with its own colours, so there is no seam. What is under
+				 * the art follows the intro and then holds still: a loop
+				 * that moves there must not make the strip flicker. */
+				uint32_t top = lut565[frame[0]];
+				uint32_t low = settled ? under : lut565[frame[(size_t)edge * a.width]];
+				int whole = top != ground || low != under;
+				settled = a.in_loop;
+				if (whole) {
+					ground = top;
+					under = low;
+					fill(&s, 0, 0, lw, art_end, ground);
+					fill(&s, 0, art_end, lw, lh - art_end, under);
 					status_dirty = 1;
 					blit_rows(&s, 0, s.l.y0);
-					blit_rows(&s, s.l.y0 + a.height, lh);
+					blit_rows(&s, art_end, band_y);
 				}
-				/* only the rows this frame changed */
-				/* never over the boot-step band: the text lives there */
-				int y1 = a.dirty_y1 < band_y - s.l.y0 ? a.dirty_y1 : band_y - s.l.y0;
-				int y0 = a.dirty_y0 < y1 ? a.dirty_y0 : y1;
+				/* only the rows this frame changed, never over the boot-step
+				 * band: the text lives there */
+				int y1 = whole ? a.height : a.dirty_y1;
+				if (y1 > art_end - s.l.y0)
+					y1 = art_end - s.l.y0;
+				int y0 = whole ? 0 : a.dirty_y0 < y1 ? a.dirty_y0 : y1;
 				for (int y = y0; y < y1; y++) {
 					uint32_t *dst = s.canvas + (size_t)(s.l.y0 + y) * lw + s.l.x0;
 					const uint16_t *src = frame + (size_t)y * a.width;
 					for (int x = 0; x < a.width; x++)
 						dst[x] = lut565[src[x]];
+					fill(&s, 0, s.l.y0 + y, s.l.x0, 1, dst[0]);
+					fill(&s, s.l.x0 + a.width, s.l.y0 + y, lw - s.l.x0 - a.width, 1,
+					     dst[a.width - 1]);
 				}
 				if (y1 > y0)
 					blit_rows(&s, s.l.y0 + y0, s.l.y0 + y1);
@@ -227,11 +246,11 @@ static int run(const char *const *dirs, int ndirs, int ipc_fd)
 		}
 
 		if (status_dirty) {
-			fill(&s, 0, band_y, lw, band_h, ground);
+			fill(&s, 0, band_y, lw, band_h, under);
 			char line[IPC_MAX];
 			int tw = text_fit(status, lw - 16, scale, line, sizeof(line));
 			if (tw)
-				text_draw(s.canvas, lw, (lw - tw) / 2, text_y, line, text_ink(ground),
+				text_draw(s.canvas, lw, (lw - tw) / 2, text_y, line, text_ink(under),
 					  scale);
 		}
 		if (status_dirty)

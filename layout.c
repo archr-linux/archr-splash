@@ -27,3 +27,11 @@ struct layout layout_pick(int fb_w, int fb_h, int rotation,
 	}
 	return l;
 }
+
+int layout_edge_row(const struct layout *l, int band_y)
+{
+	int row = band_y - l->y0;
+	if (row > l->art_h)
+		row = l->art_h;
+	return row > 1 ? row - 1 : 0;
+}

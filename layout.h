@@ -19,5 +19,8 @@ struct art_size {
 
 struct layout layout_pick(int fb_w, int fb_h, int rotation,
 			  const struct art_size *arts, int n);
+/* The last row of the art still in sight above row band_y of the screen,
+ * where the strip of the boot step starts: 0 to art_h - 1. */
+int layout_edge_row(const struct layout *l, int band_y);
 
 #endif

@@ -196,6 +196,22 @@ static void test_layout_pick_4x3(void)
 	CHECK(l.art_w == 1024 && l.art_h == 576);
 }
 
+static void test_layout_edge_row(void)
+{
+	/* The strip of the boot step takes the colour the art has at its left
+	 * edge in the last row the strip leaves in sight. */
+	struct layout l = layout_pick(640, 480, 0, ART, 8);
+	CHECK(layout_edge_row(&l, 431) == 430);
+	/* a square screen: the art ends above the strip */
+	l = layout_pick(720, 720, 0, ART, 8);
+	CHECK(layout_edge_row(&l, 638) == 539);
+	/* a wide art on a 4:3 screen ends above it too */
+	l = layout_pick(640, 480, 0, ART169, 4);
+	CHECK(l.y0 == 60 && layout_edge_row(&l, 431) == 359);
+	/* and never outside the art */
+	CHECK(layout_edge_row(&l, 10) == 0);
+}
+
 static void test_layout_portrait(void)
 {
 	struct layout l = layout_pick(720, 1280, 90, ART169, 4);
@@ -371,6 +387,7 @@ int main(void)
 	test_anim_path();
 	test_layout_pick();
 	test_layout_pick_4x3();
+	test_layout_edge_row();
 	test_layout_portrait();
 	test_text_fit();
 	test_text_draw();
